@@ -844,3 +844,7 @@ formatProviderStatus 的 DeepSeek 余额段将 Balance / 余额文字前缀改�
 ## 0.6.52：宽屏间距修正
 
 calculateHeatmapLayout 的 pairGap 改为 max(4, 可用宽−两张原始日历宽)，移除最大 28px 限制，使宽屏剩余空间增大图间距；最小间距和缩放计算保留。未知宽度时的 28px 只是初始化后备值。
+
+## 0.6.55：鲸鱼标识包装
+
+formatProviderLogo 为已知鲸鱼 Emoji 增加独立 provider-whale-mark span，供 Dashboard 做字形视觉补偿；标识仍位于 aria-hidden 装饰容器内，未知值安全后备和其他图标路径不变。

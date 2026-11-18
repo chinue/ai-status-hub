@@ -1007,3 +1007,7 @@ updateHeatmap 收到空历史时，清除静态模板缓存与周列数、重置
 ## 0.6.54：标题模型标识垂直对齐
 
 Current Usage / Detailed Usage 的标题增加 provider-heading，使用 Flex align-items:center 将文字与帮助入口居中。移除 provider-logo 原来的 vertical-align:-0.2em，帮助入口及标识使用固定方框、line-height:1、居中对齐，SVG 使用 display:block 避免内联基线空隙。热力图帮助入口共用同一对齐规则，保留悬停 title、键盘访问和模型切换更新；不改变无标识标题中天数等行内布局。
+
+## 0.6.55：鲸鱼字形视觉对齐
+
+仅将 provider-whale-mark 内的鲸鱼字形向上偏移 0.1em（当前标题字号下约 1px），补偿其视觉重心偏低；外层帮助入口和固定方形标识框仍居中，其他 Provider 标识不应用此偏移。

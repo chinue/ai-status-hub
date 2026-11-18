@@ -21,6 +21,7 @@ export function formatProviderLogo(icon: string): string {
   };
   const path = paths[icon];
   if (path) return `<svg viewBox="0 0 300 300" focusable="false" aria-hidden="true"><path fill="currentColor" transform="translate(0 300) scale(1 -1)" d="${path}"/></svg>`;
+  if (icon === '\uD83D\uDC0B') return '<span class="provider-whale-mark">' + icon + '</span>';
   return ['\uD83C\uDF18', '\u26A1', '\uD83C\uDF0B', '\uD83D\uDC0B', '\uD83D\uDCA0'].includes(icon) ? icon : '\u25C6';
 }
 

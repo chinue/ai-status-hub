@@ -644,6 +644,7 @@ export class DashboardPanel {
     .account-balance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .provider-logo { display: inline-flex; width: 1.2em; height: 1.2em; flex: 0 0 1.2em; line-height: 1; vertical-align: middle; align-items: center; justify-content: center; }
     .provider-logo svg { display: block; width: 100%; height: 100%; }
+    .provider-whale-mark { display: block; transform: translateY(-0.1em); }
     .card { min-width: 0; max-width: 100%; }
     canvas { max-width: 100%; }
     .help-tip { display: inline-flex; align-items: center; gap: 0.35em; line-height: 1; vertical-align: middle; cursor: help; text-transform: none; letter-spacing: normal; }
