@@ -638,14 +638,15 @@ export class DashboardPanel {
       border-radius: 4px; padding: 12px 16px; margin-bottom: 12px;
     }
     .card-title { font-size: 0.75em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--vscode-descriptionForeground); margin: 0 0 10px 0; }
+    .provider-heading { display: flex; align-items: center; column-gap: 0.35em; }
     .card-title-row { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px 0; }
     .card-title-row .card-title { margin: 0; }
     .account-balance { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .provider-logo { display: inline-flex; width: 1.2em; height: 1.2em; vertical-align: -0.2em; align-items: center; justify-content: center; }
-    .provider-logo svg { width: 100%; height: 100%; }
+    .provider-logo { display: inline-flex; width: 1.2em; height: 1.2em; flex: 0 0 1.2em; line-height: 1; vertical-align: middle; align-items: center; justify-content: center; }
+    .provider-logo svg { display: block; width: 100%; height: 100%; }
     .card { min-width: 0; max-width: 100%; }
     canvas { max-width: 100%; }
-    .help-tip { cursor: help; text-transform: none; letter-spacing: normal; }
+    .help-tip { display: inline-flex; align-items: center; gap: 0.35em; line-height: 1; vertical-align: middle; cursor: help; text-transform: none; letter-spacing: normal; }
     .help-tip:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
     .progress-row { margin-bottom: 10px; }
     .progress-labels { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.9em; }
@@ -849,7 +850,7 @@ export class DashboardPanel {
 
   <!-- Current Usage -->
   <div class="card">
-    <div class="card-title">${i18n('dashboard.currentUsage')} <span class="help-tip" tabindex="0" title="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}" aria-label="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}">${providerLogo}</span></div>
+    <div class="card-title provider-heading">${i18n('dashboard.currentUsage')} <span class="help-tip" tabindex="0" title="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}" aria-label="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}">${providerLogo}</span></div>
     <div id="quota-warning" style="color:var(--vscode-errorForeground);">⚠ ${i18n('usage.quotaUnavailable')}</div>
     <div class="progress-row account-balance" id="row-balance" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}">
       <strong id="lbl-balance">
@@ -955,7 +956,7 @@ export class DashboardPanel {
   <!-- Detailed Usage -->
   <div class="card">
     <div class="card-title-row">
-      <div class="card-title">${i18n('dashboard.detailedUsage')} <span class="help-tip" tabindex="0" title="${i18n('usage.localScope')}" aria-label="${i18n('usage.localScope')}">${providerLogo}</span></div>
+      <div class="card-title provider-heading">${i18n('dashboard.detailedUsage')} <span class="help-tip" tabindex="0" title="${i18n('usage.localScope')}" aria-label="${i18n('usage.localScope')}">${providerLogo}</span></div>
       <button class="detail-toggle" id="details-toggle">${i18n('dashboard.hide')}</button>
     </div>
     <div id="details-body">

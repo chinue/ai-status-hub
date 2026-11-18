@@ -1003,3 +1003,7 @@ DeepSeek 金额行采用三个独立可聚焦 span，显示花朵＋花费、钱
 ## 0.6.53：空历史后的热力图恢复
 
 updateHeatmap 收到空历史时，清除静态模板缓存与周列数、重置天数为 0，并销毁/释放已从 DOM 移除的两个日图表实例。之后再次收到数据必须重建热力图及 Canvas；清理第三方图表异常被捕获，避免阻止恢复。重复空历史不会重复销毁旧实例。
+
+## 0.6.54：标题模型标识垂直对齐
+
+Current Usage / Detailed Usage 的标题增加 provider-heading，使用 Flex align-items:center 将文字与帮助入口居中。移除 provider-logo 原来的 vertical-align:-0.2em，帮助入口及标识使用固定方框、line-height:1、居中对齐，SVG 使用 display:block 避免内联基线空隙。热力图帮助入口共用同一对齐规则，保留悬停 title、键盘访问和模型切换更新；不改变无标识标题中天数等行内布局。
