@@ -1232,3 +1232,32 @@ export function formatCostCurveTitle(label: string, points: Array<{ cumulativeRm
   }
   return label;
 }
+
+/** Official DeepSeek export days use UTC+8, independently of the editor timezone. */
+export function deepseekCalendarWindows(now = Date.now()) {
+  const dayMs = 24 * 3600 * 1000;
+  const offset = 8 * 3600 * 1000;
+  const dayStart = Math.floor((now + offset) / dayMs) * dayMs - offset;
+  return { dayStart, dayEnd: dayStart + dayMs, weekStart: dayStart - 6 * dayMs, weekEnd: dayStart + dayMs };
+}
+
+export function formatDeepseekDay(timestamp: number): string {
+  return new Date(timestamp + 8 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** Date keys and month boundary shared by detailed usage and its drill-downs. */
+export function deepseekCalendarDate(timestamp: number) {
+  const dayKey = formatDeepseekDay(timestamp);
+  const monthKey = dayKey.slice(0, 7) + '-01';
+  return { dayKey, monthKey, hourKey: formatDeepseekCurveTime(timestamp, false).slice(0, 2) + ':00',
+    monthStartMs: Date.parse(monthKey + 'T00:00:00+08:00') };
+}
+
+/** Standalone so the same formatter can be embedded in the WebView. */
+export function formatDeepseekCurveTime(timestamp: number, weekly: boolean): string {
+  const d = new Date(timestamp + 8 * 3600 * 1000);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return weekly ? `${d.getUTCMonth() + 1}.${d.getUTCDate()}-${hh}:${mm}`
+    : `${hh}:${mm}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
+}

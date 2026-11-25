@@ -2,7 +2,7 @@
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 
 import { UsageEntry } from '../types';
-import { calculateCost, claudeLogProvider, parseClineSessionUsage } from '../calc';
+import { deepseekCalendarWindows, calculateCost, claudeLogProvider, parseClineSessionUsage } from '../calc';
 import * as fs from 'fs/promises';
 import { createReadStream } from 'fs';
 import { createHash } from 'crypto';
@@ -233,12 +233,13 @@ export class LocalUsageService {
     const now = Date.now();
     const retentionDays = opts?.dataRetentionDays ?? 365;
     const retentionStart = now - retentionDays * 24 * 3600 * 1000;
-    const todayStart = new Date().setHours(0, 0, 0, 0);
+    const calendar = this.provider.id === 'deepseek' ? deepseekCalendarWindows(now) : undefined;
+    const todayStart = calendar?.dayStart ?? new Date().setHours(0, 0, 0, 0);
     const day24hAgo = now - 24 * 3600 * 1000;
     // GLM credits recover per request after five hours, not as a fixed reset bucket.
-    const window5hStart = this.provider.id === 'glm' ? now - 5 * 3600 * 1000
+    const window5hStart = calendar ? calendar.dayStart : this.provider.id === 'glm' ? now - 5 * 3600 * 1000
       : opts?.windowResetAtMs ? opts.windowResetAtMs - 5 * 3600 * 1000 : day24hAgo;
-    const window7dStart = opts?.weeklyResetAtMs ? opts.weeklyResetAtMs - 7 * 24 * 3600 * 1000 : now - 7 * 24 * 3600 * 1000;
+    const window7dStart = calendar ? calendar.weekStart : opts?.weeklyResetAtMs ? opts.weeklyResetAtMs - 7 * 24 * 3600 * 1000 : now - 7 * 24 * 3600 * 1000;
     const cycleStart = opts?.cycleStartMs ?? window7dStart;
 
     const entries: UsageEntry[] = [];
@@ -253,7 +254,7 @@ export class LocalUsageService {
       }
 
       // Discard entries older than retention period
-      if (entry.timestamp < retentionStart) continue;
+      if (entry.timestamp < retentionStart || (calendar && entry.timestamp > now)) continue;
 
       // Calculate cost using provider pricing
       const pricing = this.provider.pricing.getPricing(entry.model ?? this.provider.pricing.defaultModelName, entry.timestamp);

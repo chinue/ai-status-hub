@@ -351,3 +351,7 @@ deepseek.balanceIcon 在中英文词典中均提供钱袋图标，用于紧凑�
 ### 0.6.52 热力图标题
 
 dashboard.heatmapTokensTitle 更新为 Total token heatmap / 总 Token 热力图，使用原有 makeT 入口，无新增长说明。
+
+## DeepSeek 自然日显示（0.6.56）
+
+i18n.ts 同时提供中英双语 1D、1D 曲线、7D 和 UTC+8 自然日统计提示。页面默认只显示简短标签与本地估算金额；自然日范围及本地日志与官方账单的区别放入悬停提示。日期和曲线时间格式统一在 calc.ts 中实现，WebView 嵌入相同纯函数。

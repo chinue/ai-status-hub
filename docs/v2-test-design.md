@@ -942,3 +942,9 @@ deepseek.test.ts 新增两项先失败后通过的回归：测试从真实 packa
 ## 0.6.53：提交前检查发现的热力图恢复回归
 
 新增先失败后通过的实际 WebView 回归，执行有数据→空历史→再次有数据→再次空历史，验证模板重建、天数重置、图表销毁各一次及实例释放；防止缓存仍标记就绪而页面只保留无数据占位，以及旧 Chart.js 实例引用已移除 Canvas。
+
+## DeepSeek calendar
+
+test/deepseekCalendar.test.ts 先红后绿覆盖 UTC+8 午夜、跨年边界、旧缓存锚点、离线回退、当日和七天窗口边界、未来记录排除、完整日曲线选项、历史分桶、非 DeepSeek 仍为 5h、UTC 主机时区及中英 WebView 脚本语法。既有 deepseek.test.ts 的滚动七天断言改为自然日口径，保留真实 Scheduler/LocalUsageService 集成覆盖。
+
+审查补充：UTC 主机上的小时/月分组及展开视图、月初午夜记录、Dashboard 消息聚合、日曲线端点/未来留空，以及关闭自动建议后两次真实请求的导出用量与高峰费用对照（重复消息仍只计一次）。

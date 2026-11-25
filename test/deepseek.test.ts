@@ -28,6 +28,7 @@ describe('DeepSeek official', () => {
   afterEach(() => sinon.restore());
   it('keeps local seven-day history when the account API returns balance without a weekly quota', async () => {
     const now = Date.now(), day = 86400000;
+    const calendar = calc.deepseekCalendarWindows(now);
     const store = new Store();
     store.dispatch({ type: 'SET_PROVIDER', payload: 'deepseek' });
     const provider = getProvider('deepseek')!;
@@ -41,19 +42,19 @@ describe('DeepSeek official', () => {
     await (scheduler as any).processQuotaData(parse(balance()), now, 'api', false);
     expect(store.getState().localEstimate?.requests7d).to.equal(2);
     expect(store.getState().localEstimate?.cost7d).to.be.greaterThan(0);
-    expect(store.getState().windowAnchors?.window7dStartMs).to.equal(now - 7 * day);
+    expect(store.getState().windowAnchors?.window7dStartMs).to.equal(calendar.weekStart);
     const later = (scheduler as any).stateWindowAnchors(now + day);
-    expect(later.window7dStartMs).to.equal(now - 6 * day);
-    expect(later.window7dResetAtMs).to.equal(now + day);
+    expect(later.window7dStartMs).to.equal(calendar.weekStart + day);
+    expect(later.window7dResetAtMs).to.equal(calendar.dayEnd + day);
     // Old state/cache anchors used refresh time as the start; the dashboard must repair that too.
     for (const windowAnchors of [null, { providerId: 'deepseek', window5hStartMs: now,
       window5hResetAtMs: now + 18000000, window7dStartMs: now, window7dResetAtMs: now + 7 * day,
       updatedAt: now, source: 'disk' }]) {
       const state = { ...store.getState(), windowAnchors };
       const starts = (DashboardPanel.prototype as any).resolveDashboardWindowStarts.call({}, state, now);
-      expect(starts.window7dStart).to.equal(now - 7 * day);
+      expect(starts.window7dStart).to.equal(calendar.weekStart);
       const offline = (DashboardPanel.prototype as any).resolveDashboardWindowStarts.call({}, { ...state, quota: null }, now);
-      expect(offline.window7dStart).to.equal(now - 7 * day);
+      expect(offline.window7dStart).to.equal(calendar.weekStart);
     }
     const old = { providerId: 'deepseek', window5hStartMs: now, window5hResetAtMs: now + 18000000,
       window7dStartMs: now, window7dResetAtMs: now + 7 * day, updatedAt: now, source: 'disk' as const };
@@ -64,8 +65,8 @@ describe('DeepSeek official', () => {
     sinon.stub(cache, 'readWindowAnchors').resolves(old);
     const restored = await (new Scheduler(restoredStore, provider.auth, provider.api, cache, local) as any)
       .resolveWindowAnchorsFromFallbackChain(now);
-    expect(restored.window7dStartMs).to.equal(now - 7 * day);
-    expect(restored.window7dResetAtMs).to.equal(now);
+    expect(restored.window7dStartMs).to.equal(calendar.weekStart);
+    expect(restored.window7dResetAtMs).to.equal(calendar.dayEnd);
   });
   it('registers an independent provider, currency and status bar option', () => {
     expect(getProvider('deepseek')?.displayName).to.equal('DeepSeek');

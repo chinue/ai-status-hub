@@ -2783,3 +2783,7 @@ DeepSeek 的两个金额设置继续注册为 machine / ignoreSync，默认基�
 ## 0.6.49：金额展示项数据
 
 KimiUsageData.accountBilling 展示数据扩展可选 items 数组（text/label），承载格式化金额与对应本地化悬停说明；仍属于 DeepSeek 仪表盘展示层数据，不写账号凭据或新增账单网络查询。
+
+## DeepSeek 自然日调度锚点（0.6.56）
+
+Scheduler 的 anchorsFromResets / stateWindowAnchors / resolveWindowAnchorsFromFallbackChain 对 DeepSeek 统一使用 calc.deepseekCalendarWindows：window5hStartMs 为今日 UTC+8 00:00，window5hResetAtMs 为次日 00:00，window7dStartMs 为六天前 00:00，window7dResetAtMs 为次日 00:00。API 正常、短 tick、离线以及旧缓存恢复均重新推导自然日边界，不再使用旧的滚动 5h/168h 缓存。其他供应商的锚点策略保持原有行为。

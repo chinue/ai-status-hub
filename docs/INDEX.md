@@ -171,3 +171,7 @@ kimi/auth.ts、kimi/api.ts、kimi/membershipApi.ts、kimi/index.ts 对应 v2-pro
 | test/deepseekWeb.test.ts | v2-test-design.md#deepseek-web-billing | 账号账单、凭据隔离、比例及 UI 回归 |
 
 其余修改映射：deepseek/api.ts、auth.ts、index.ts、base/types.ts 对应 Provider；calc.ts 对应本地估算；dashboard.ts 对应 Dashboard；types.ts、extension.ts、statusBar.ts 对应 Phase 2；i18n.ts 对应编码规范。
+
+## DeepSeek 自然日统计（0.6.56）
+
+calc.ts、localUsageService.ts 对应本地估算设计；scheduler.ts 对应 Phase 2；historyService.ts 对应 Phase 3；dashboard.ts 对应 Dashboard；i18n.ts 对应编码规范。新增 test/deepseekCalendar.test.ts 对应 v2-test-design.md#deepseek-calendar。官网逐日核对与统计范围说明保存在 v2-dashboard-design.md，详细分类数据为 docs/deepseek-usage-comparison.csv。原始使用记录目录与 ZIP 通过 .vscodeignore 排除打包。

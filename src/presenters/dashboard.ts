@@ -7,7 +7,7 @@ import * as path from 'path';
 import { Store } from '../store';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
+import { deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { HistoryService } from '../services/historyService';
 import {
@@ -200,11 +200,12 @@ export class DashboardPanel {
 
   private buildDashboardMessage(state: AppState): DashboardMessage {
     const config = ConfigService.getInstance();
-    const entries = state.usageEntries ?? [];
     const now = Date.now();
-    const todayStart = new Date().setHours(0, 0, 0, 0);
-    const monthStart = new Date(now).setDate(1);
-    monthStart; // used below
+    const entries = state.activeProvider === 'deepseek'
+      ? (state.usageEntries ?? []).filter(e => e.timestamp <= now) : state.usageEntries ?? [];
+    const todayStart = state.activeProvider === 'deepseek' ? deepseekCalendarWindows(now).dayStart : new Date().setHours(0, 0, 0, 0);
+    const monthStart = state.activeProvider === 'deepseek'
+      ? deepseekCalendarDate(now).monthStartMs : new Date(now).setDate(1);
 
     let dashboard: DashboardAggregates | null = null;
     let heatmap: HeatmapData | null = null;
@@ -218,17 +219,20 @@ export class DashboardPanel {
           window5hStartMs: window5hStart,
           window7dStartMs: window7dStart,
           window30dStartMs: now - 30 * 24 * 3600 * 1000,
-          monthStartMs: new Date(now).setDate(1),
+          monthStartMs: monthStart,
+          calendarDays: state.activeProvider === 'deepseek',
           defaultModelName: config.defaultModelName,
         });
         heatmap = this.historyService.buildHeatmapData(entries, {
           window5hStartMs: window5hStart,
           window7dStartMs: window7dStart,
+          calendarDays: state.activeProvider === 'deepseek',
           defaultModelName: config.defaultModelName,
         });
         costCurveOptions = this.historyService.buildCostCurveOptions(entries, {
           window5hStartMs: window5hStart,
           window7dStartMs: window7dStart,
+          calendarDays: state.activeProvider === 'deepseek',
         });
       }
     } catch (err) {
@@ -265,12 +269,16 @@ export class DashboardPanel {
   }
 
   private resolveDashboardWindowStarts(state: AppState, now = Date.now()): { window5hStart: number; window7dStart: number } {
+    if (state.activeProvider === 'deepseek') {
+      const w = deepseekCalendarWindows(now);
+      return { window5hStart: w.dayStart, window7dStart: w.weekStart };
+    }
     const anchors = state.windowAnchors;
     if (anchors?.providerId === state.activeProvider) {
       return {
-        window5hStart: ['glm', 'deepseek'].includes(state.activeProvider) || state.quota?.has5hLimit === false
+        window5hStart: state.activeProvider === 'glm' || state.quota?.has5hLimit === false
           ? now - WINDOW_5H_MS : anchors.window5hStartMs,
-        window7dStart: state.activeProvider === 'deepseek' || state.quota?.has7dLimit === false
+        window7dStart: state.quota?.has7dLimit === false
           ? now - WINDOW_7D_MS : anchors.window7dStartMs,
       };
     }
@@ -279,9 +287,9 @@ export class DashboardPanel {
       const effectiveWindowReset = resolveResetTime(quota.windowResetAt, WINDOW_5H_MS, now).resetAt;
       const effectiveWeeklyReset = resolveResetTime(quota.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
       return {
-        window5hStart: ['glm', 'deepseek'].includes(state.activeProvider) || quota.has5hLimit === false
+        window5hStart: state.activeProvider === 'glm' || quota.has5hLimit === false
           ? now - WINDOW_5H_MS : effectiveWindowReset - WINDOW_5H_MS,
-        window7dStart: state.activeProvider === 'deepseek' || quota.has7dLimit === false
+        window7dStart: quota.has7dLimit === false
           ? now - WINDOW_7D_MS : effectiveWeeklyReset - WINDOW_7D_MS,
       };
     }
@@ -416,13 +424,15 @@ export class DashboardPanel {
 
   private sendCostCurveOptions(): void {
     const state = this.store.getState();
-    const entries = state.usageEntries ?? [];
+    const entries = state.activeProvider === 'deepseek'
+      ? (state.usageEntries ?? []).filter(e => e.timestamp <= Date.now()) : state.usageEntries ?? [];
     if (entries.length === 0) return;
     try {
       const { window5hStart, window7dStart } = this.resolveDashboardWindowStarts(state);
       const opts = this.historyService.buildCostCurveOptions(entries, {
         window5hStartMs: window5hStart,
         window7dStartMs: window7dStart,
+        calendarDays: state.activeProvider === 'deepseek',
       });
       this.panel.webview.postMessage({ type: 'costCurveOptions', data: opts });
     } catch (err) {
@@ -441,9 +451,10 @@ export class DashboardPanel {
   }
 
   private sendHourlyData(date: string): void {
-    const entries = this.store.getState().usageEntries ?? [];
+    const state = this.store.getState();
+    const entries = state.usageEntries ?? [];
     try {
-      const data = this.historyService.aggregateHourlyForDate(entries, date);
+      const data = this.historyService.aggregateHourlyForDate(entries, date, state.activeProvider === 'deepseek');
       this.panel.webview.postMessage({ type: 'hourlyDataResponse', date, data: data ?? [] });
     } catch (err) {
       console.error('hourlyData error', err);
@@ -451,9 +462,10 @@ export class DashboardPanel {
   }
 
   private sendDailyData(month: string): void {
-    const entries = this.store.getState().usageEntries ?? [];
+    const state = this.store.getState();
+    const entries = state.usageEntries ?? [];
     try {
-      const data = this.historyService.aggregateDailyForMonth(entries, month);
+      const data = this.historyService.aggregateDailyForMonth(entries, month, state.activeProvider === 'deepseek');
       this.panel.webview.postMessage({ type: 'dailyDataResponse', month, data: data ?? [] });
     } catch (err) {
       console.error('dailyData error', err);
@@ -851,7 +863,7 @@ export class DashboardPanel {
 
   <!-- Current Usage -->
   <div class="card">
-    <div class="card-title provider-heading">${i18n('dashboard.currentUsage')} <span class="help-tip" tabindex="0" title="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}" aria-label="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}">${providerLogo}</span></div>
+    <div class="card-title provider-heading" title="${activeProvider === 'deepseek' ? i18n('deepseek.calendarHint') : ''}">${i18n('dashboard.currentUsage')} <span class="help-tip" tabindex="0" title="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}" aria-label="${i18n(activeProvider === 'deepseek' ? 'deepseek.accountHint' : activeProvider === 'volcengine' ? 'volcengine.costExplanation' : activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated')}">${providerLogo}</span></div>
     <div id="quota-warning" style="color:var(--vscode-errorForeground);">⚠ ${i18n('usage.quotaUnavailable')}</div>
     <div class="progress-row account-balance" id="row-balance" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}">
       <strong id="lbl-balance">
@@ -864,9 +876,13 @@ export class DashboardPanel {
       <div class="progress-labels"><span>${i18n('deepseek.webUsageLabel')}</span><span id="lbl-account-billing">—</span></div>
       <div class="progress-track" id="track-account-billing" tabindex="0"><div class="progress-fill" id="fill-account-billing" style="width:0%"></div></div>
     </div>
+    <div id="deepseek-calendar-totals" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}" title="${i18n('deepseek.calendarHint')}">
+      <div class="progress-labels"><span>${i18n('deepseek.dayWindow')}</span><span id="deepseek-cost-day">—</span></div>
+      <div class="progress-labels"><span>${i18n('deepseek.sevenDays')}</span><span id="deepseek-cost-week">—</span></div>
+    </div>
     <div class="progress-row" id="row-5h" style="${this.store.getState().quota?.has5hLimit === false ? 'display:none' : ''}">
       <div class="progress-labels">
-        <span>${i18n('dashboard.window5h')}<span id="badge-5h" class="estimate-badge"></span></span>
+        <span>${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.window5h')}<span id="badge-5h" class="estimate-badge"></span></span>
         <span id="lbl-5h">—</span>
       </div>
       <div class="progress-track"><div class="progress-fill" id="fill-5h" style="width:0%"></div></div>
@@ -877,7 +893,7 @@ export class DashboardPanel {
     </div>
     <div class="progress-row" id="row-7d">
       <div class="progress-labels">
-        <span>${i18n('dashboard.window7d')}<span id="badge-7d" class="estimate-badge"></span></span>
+        <span>${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.window7d')}<span id="badge-7d" class="estimate-badge"></span></span>
         <span id="lbl-7d">—</span>
       </div>
       <div class="progress-track"><div class="progress-fill" id="fill-7d" style="width:0%"></div></div>
@@ -957,13 +973,13 @@ export class DashboardPanel {
   <!-- Detailed Usage -->
   <div class="card">
     <div class="card-title-row">
-      <div class="card-title provider-heading">${i18n('dashboard.detailedUsage')} <span class="help-tip" tabindex="0" title="${i18n('usage.localScope')}" aria-label="${i18n('usage.localScope')}">${providerLogo}</span></div>
+      <div class="card-title provider-heading">${i18n('dashboard.detailedUsage')} <span class="help-tip" tabindex="0" title="${i18n(activeProvider === 'deepseek' ? 'deepseek.calendarHint' : 'usage.localScope')}" aria-label="${i18n(activeProvider === 'deepseek' ? 'deepseek.calendarHint' : 'usage.localScope')}">${providerLogo}</span></div>
       <button class="detail-toggle" id="details-toggle">${i18n('dashboard.hide')}</button>
     </div>
     <div id="details-body">
       <div class="ccu-tabs" id="ccu-tabs">
-        <button class="ccu-tab active" data-tab="w5h">${i18n('dashboard.window5h')}</button>
-        <button class="ccu-tab" data-tab="w7d">${i18n('dashboard.window7d')}</button>
+        <button class="ccu-tab active" data-tab="w5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.window5h')}</button>
+        <button class="ccu-tab" data-tab="w7d">${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.window7d')}</button>
         <button class="ccu-tab" data-tab="w30d">${i18n('dashboard.window30d')}</button>
         <button class="ccu-tab" data-tab="today">${i18n('dashboard.today')}</button>
         <button class="ccu-tab" data-tab="month">${i18n('dashboard.thisMonth')}</button>
@@ -983,8 +999,8 @@ export class DashboardPanel {
     </div>
     <div id="history-body">
       <div class="ccu-tabs" id="history-tabs" style="margin-top:8px">
-        <button class="ccu-tab active" data-range="5h">${i18n('dashboard.window5h')}</button>
-        <button class="ccu-tab" data-range="7d">${i18n('dashboard.window7d')}</button>
+        <button class="ccu-tab active" data-range="5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.window5h')}</button>
+        <button class="ccu-tab" data-range="7d">${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.window7d')}</button>
         <button class="ccu-tab" data-range="30dwin">${i18n('dashboard.window30d')}</button>
         <button class="ccu-tab" data-range="30d">${i18n('dashboard.days30Daily')}</button>
       </div>
@@ -1041,7 +1057,7 @@ export class DashboardPanel {
     }
     function fmtNum(n) { return (isFinite(n) ? Math.round(n) : 0).toLocaleString('en-US'); }
     function fmtCurrency(n) { return CURRENCY_SYMBOL + (isFinite(n) ? n.toFixed(2) : '0.00'); }
-    function fmtDateShort(iso) { const d = new Date(iso); return (d.getMonth()+1) + '.' + d.getDate(); }
+    function fmtDateShort(iso) { const d = new Date(${activeProvider === 'deepseek'} ? iso + 'T12:00:00' : iso); return (d.getMonth()+1) + '.' + d.getDate(); }
     function isSyntheticModel(model) { return String(model || '').trim().toLowerCase() === '<synthetic>'; }
     function modelRank(model) {
       const m = String(model || '').toLowerCase();
@@ -1435,6 +1451,8 @@ export class DashboardPanel {
       accountFill.title = account ? account.details : '';
       document.getElementById('track-account-billing').title = account ? account.summary + '\\n' + account.details : '';
       document.getElementById('track-account-billing').ariaLabel = account ? account.details : '';
+      document.getElementById('deepseek-cost-day').textContent = usage.cost5hText || '';
+      document.getElementById('deepseek-cost-week').textContent = usage.cost7dText || '';
       document.getElementById('btn-deepseek-web').onclick = () => vscode.postMessage({ type: 'connectDeepseekWeb' });
       document.getElementById('row-5h').style.display = usage.has5hLimit === false ? 'none' : '';
       const w5h = Math.min(100, usage.utilization5h * 100 || 0);
@@ -2009,12 +2027,14 @@ export class DashboardPanel {
     }
 
     // ---- Cost Curve ----
+    const formatDeepseekCurveTime = ${formatDeepseekCurveTime.toString()};
     const costCurveTitle = ${formatCostCurveTitle.toString()};
+    const formatDeepseekDay = ${formatDeepseekDay.toString()};
     const costCurveRanges = {};
     function updateCostCurveTitle(windowKey, points) {
       const title = document.getElementById('costcurve-title-' + windowKey);
       if (title) title.textContent = costCurveTitle(windowKey === '5h'
-        ? '${i18n('dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}', points || [], CURRENCY_SYMBOL);
+        ? '${i18n(activeProvider === 'deepseek' ? 'deepseek.dayCurve' : 'dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}', points || [], CURRENCY_SYMBOL);
     }
     let costCurveOptions = null;
     let costCurveChart5h = null;
@@ -2051,7 +2071,7 @@ export class DashboardPanel {
       if (opts5h.length) latest5h = String(opts5h[0].startMs);
       if (opts7d.length) latest7d = String(opts7d[0].startMs);
 
-      function fmtDateKey(ms) { const d = new Date(ms); return (d.getMonth()+1) + '.' + d.getDate(); }
+      function fmtDateKey(ms) { if (${activeProvider === 'deepseek'}) return formatDeepseekDay(ms); const d = new Date(ms); return (d.getMonth()+1) + '.' + d.getDate(); }
       function fmtHour(ms) { return String(new Date(ms).getHours()).padStart(2, '0'); }
 
       const groups5h = [];
@@ -2072,12 +2092,12 @@ export class DashboardPanel {
         root.innerHTML =
           '<div class="curve-block">' +
             '<div class="curve-row">' +
-              '<div class="curve-title" id="costcurve-title-5h">${i18n('dashboard.costCurve5h')}</div>' +
+              '<div class="curve-title" id="costcurve-title-5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayCurve' : 'dashboard.costCurve5h')}</div>' +
               '<div class="curve-controls">' +
                 '<span class="curve-label">${i18n('dashboard.date')}</span>' +
                 '<select id="costcurve-sel-5h-date" class="ccu-select"></select>' +
-                '<span class="curve-label" style="margin-left:8px">${i18n('dashboard.hour')}</span>' +
-                '<select id="costcurve-sel-5h-hour" class="ccu-select"></select>' +
+                '<span class="curve-label" style="margin-left:8px;${activeProvider === 'deepseek' ? 'display:none' : ''}">${i18n('dashboard.hour')}</span>' +
+                '<select id="costcurve-sel-5h-hour" class="ccu-select" style="${activeProvider === 'deepseek' ? 'display:none' : ''}"></select>' +
               '</div>' +
             '</div>' +
             '<canvas id="costcurve-5h" height="160"></canvas>' +
@@ -2191,6 +2211,7 @@ export class DashboardPanel {
       if (!canvas || typeof Chart === 'undefined') return;
 
       function fmtTick(ms) {
+        if (${activeProvider === 'deepseek'}) return formatDeepseekCurveTime(ms, windowKey === '7d');
         const d = new Date(ms);
         if (windowKey === '7d') {
           return (d.getMonth()+1) + '.' + d.getDate() + '-' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');

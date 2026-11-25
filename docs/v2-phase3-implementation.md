@@ -1626,3 +1626,9 @@ export class SessionMonitor {
 ---
 
 文档结束。开发前请确认范围。
+
+## DeepSeek 自然日历史（0.6.56）
+
+HistoryService.buildHeatmapData 和 buildCostCurveOptions 新增可选 calendarDays 参数，由 DeepSeek Dashboard 传入 true。短窗口从 5 小时变为 24 小时，曲线日期选项和历史标签使用 UTC+8，日热力图也按 UTC+8 归属。7D 默认起点由 Dashboard 传入最近七个自然日起点。内部维持现有字段和消息键，其他供应商省略开关时仍使用原有窗口。buildCostCurve 已按传入起止区间累计，直接复用 24 小时区间，次日 0 点端点不计入当日费用。
+
+buildDashboardAggregates、aggregateHourlyForDate、aggregateDailyForMonth 同样接收 calendarDays；DeepSeek 的日期/月/整点键由 calc.deepseekCalendarDate 与 formatDeepseekDay 提供，详细用量和展开视图保持同一时区。热力图/曲线调用仅传 calendarDays 而省略窗口起点时，也默认取 UTC+8 自然日起点；30 日窗口分桶同步对齐 UTC+8。其他供应商默认 false。

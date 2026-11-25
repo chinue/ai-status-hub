@@ -10,6 +10,7 @@ import { ConfigService } from '../config';
 import { log } from '../utils';
 import { DataSource, QuotaData, WindowAnchorData, WindowAnchorSource } from '../types';
 import {
+  deepseekCalendarWindows,
   codexRateLimitsToQuota,
   createLinearEstimator,
   ILinearEstimator,
@@ -52,6 +53,11 @@ export class Scheduler {
     updatedAt: number,
     source: WindowAnchorSource,
   ): WindowAnchorData {
+    if (providerId === 'deepseek') {
+      const w = deepseekCalendarWindows(updatedAt);
+      return { providerId, window5hStartMs: w.dayStart, window5hResetAtMs: w.dayEnd,
+        window7dStartMs: w.weekStart, window7dResetAtMs: w.weekEnd, updatedAt, source };
+    }
     return {
       providerId,
       window5hStartMs: Math.round((providerId === 'glm' ? updatedAt : window5hResetAtMs) - WINDOW_5H_MS),
@@ -70,13 +76,18 @@ export class Scheduler {
   private stateWindowAnchors(now: number): WindowAnchorData {
     const state = this.store.getState();
     const providerId = this.currentProviderId();
+    if (providerId === 'deepseek') {
+      const w = deepseekCalendarWindows(now);
+      return { providerId, window5hStartMs: w.dayStart, window5hResetAtMs: w.dayEnd,
+        window7dStartMs: w.weekStart, window7dResetAtMs: w.weekEnd, updatedAt: now, source: 'fallback' };
+    }
     if (state.windowAnchors?.providerId === providerId) {
       return {
         ...state.windowAnchors,
         ...(providerId === 'glm' ? { window5hStartMs: now - WINDOW_5H_MS } : {}),
-        ...(state.quota?.has5hLimit === false || providerId === 'deepseek'
+        ...(state.quota?.has5hLimit === false
           ? { window5hStartMs: now - WINDOW_5H_MS, window5hResetAtMs: now } : {}),
-        ...(state.quota?.has7dLimit === false || providerId === 'deepseek'
+        ...(state.quota?.has7dLimit === false
           ? { window7dStartMs: now - WINDOW_7D_MS, window7dResetAtMs: now } : {}),
       };
     }
@@ -94,6 +105,7 @@ export class Scheduler {
 
   private async resolveWindowAnchorsFromFallbackChain(now: number, generation = this.generation): Promise<WindowAnchorData> {
     const providerId = this.currentProviderId();
+    if (providerId === 'deepseek') return this.stateWindowAnchors(now);
     const stateAnchors = this.store.getState().windowAnchors;
     if (stateAnchors?.providerId === providerId) {
       return this.stateWindowAnchors(now);
@@ -104,9 +116,9 @@ export class Scheduler {
     const anchors = {
       ...(diskAnchors ?? this.fallbackWindowAnchors(providerId, now)),
       ...(providerId === 'glm' ? { window5hStartMs: now - WINDOW_5H_MS } : {}),
-      ...(quota?.has5hLimit === false || providerId === 'deepseek'
+      ...(quota?.has5hLimit === false
         ? { window5hStartMs: now - WINDOW_5H_MS, window5hResetAtMs: now } : {}),
-      ...(quota?.has7dLimit === false || providerId === 'deepseek'
+      ...(quota?.has7dLimit === false
         ? { window7dStartMs: now - WINDOW_7D_MS, window7dResetAtMs: now } : {}),
     };
     if (generation === this.generation) this.store.dispatch({ type: 'WINDOW_ANCHORS_SET', payload: anchors });
