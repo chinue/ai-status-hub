@@ -355,3 +355,5 @@ dashboard.heatmapTokensTitle 更新为 Total token heatmap / 总 Token 热力图
 ## DeepSeek 自然日显示（0.6.56）
 
 i18n.ts 同时提供中英双语 1D、1D 曲线、7D 和 UTC+8 自然日统计提示。页面默认只显示简短标签与本地估算金额；自然日范围及本地日志与官方账单的区别放入悬停提示。日期和曲线时间格式统一在 calc.ts 中实现，WebView 嵌入相同纯函数。
+
+0.6.57：DeepSeek 日/七日费用前缀增加 dayCostIcon / weekCostIcon 中英双语键（1️⃣ / 7️⃣），单行展示。图标不代替悬停中的 1D / 7D 语义；日末 24:00:00 由 calc.ts 的公共格式函数输出。

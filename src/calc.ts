@@ -1254,8 +1254,11 @@ export function deepseekCalendarDate(timestamp: number) {
 }
 
 /** Standalone so the same formatter can be embedded in the WebView. */
-export function formatDeepseekCurveTime(timestamp: number, weekly: boolean): string {
+export function formatDeepseekCurveTime(timestamp: number, weekly: boolean, dayEndMs?: number): string {
   const d = new Date(timestamp + 8 * 3600 * 1000);
+  if (!weekly && timestamp === dayEndMs && d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0) {
+    return '24:00:00';
+  }
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return weekly ? `${d.getUTCMonth() + 1}.${d.getUTCDate()}-${hh}:${mm}`

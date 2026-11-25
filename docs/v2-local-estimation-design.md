@@ -854,3 +854,5 @@ formatProviderLogo 为已知鲸鱼 Emoji 增加独立 provider-whale-mark span�
 calc.ts 新增 deepseekCalendarWindows（UTC+8 整日边界）、formatDeepseekDay、formatDeepseekCurveTime（WebView 共用的日期和曲线时间格式）、deepseekCalendarDate（详细用量和展开视图共用的日期/月/整点键与月初 00:00）。LocalUsageService 对 DeepSeek 将 today 和兼容字段 5h 都聚合为当天 00:00 至当前时刻；7d 从今天往前六个日期的 00:00 起累计，忽略配额传入的滚动重置时间，排除未来日志。每天 00:00 切换窗口。其他 provider 的聚合逻辑保持原有规则。
 
 官网导出与本机日志覆盖差异及逐日对比见 v2-dashboard-design.md 的“2026-11-19 至 2026-11-25 官网导出核对”。费用仍为本地估算，不能将官网日合计当作独立请求直接追加。
+
+0.6.57：formatDeepseekCurveTime 增加可选 dayEndMs。仅在非周曲线、时间等于指定日末且为 UTC+8 零点时返回 24:00:00；日初零点、未传日末或周曲线仍使用原有格式。统计边界和费用计算不变。

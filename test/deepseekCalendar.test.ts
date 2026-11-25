@@ -16,6 +16,25 @@ const week = Date.parse('2026-11-19T00:00:00+08:00');
 const entry = (timestamp: number) => ({timestamp, inputOther: 1, output: 2, inputCacheRead: 3, inputCacheCreation: 0, cost: 1, model: 'deepseek-flash'});
 describe('DeepSeek calendar windows', () => {
  afterEach(() => sinon.restore());
+ it('labels only the daily curve ending midnight as 24:00:00', () => {
+  const format = calc.formatDeepseekCurveTime as any;
+  const end = day + 86400000;
+  expect(format(day,false,end)).to.equal('00:00:00');
+  expect(format(end-1000,false,end)).to.equal('23:59:59');
+  expect(format(end,false,end)).to.equal('24:00:00');
+  expect(format(end,false)).to.equal('00:00:00');
+  expect(format(end,true,end)).to.equal('11.26-00:00');
+  expect(format(now,false,now)).to.equal('15:30:00');
+ });
+ it('shows daily and seven-day costs together with compact numeric icons', () => {
+  for (const lang of ['en','zh-CN']) {
+   const html = (DashboardPanel.prototype as any).getHtml.call({store:{getState:()=>({...defaultState(),activeProvider:'deepseek'})}},'nonce',lang);
+   const row = html.match(/<div id="deepseek-calendar-totals"[\s\S]*?<\/div>/)![0];
+   expect(row).to.include('1️⃣');expect(row).to.include('7️⃣');
+   expect(row).to.include('id="deepseek-cost-day"');expect(row).to.include('id="deepseek-cost-week"');
+   expect(row).not.to.include('class="progress-labels"');
+  }
+ });
  it('uses Beijing midnight across UTC dates, month and year boundaries', () => {
   const windows = (calc as any).deepseekCalendarWindows;
   expect(windows(now)).to.deep.equal({dayStart: day, dayEnd: day + 86400000, weekStart: week, weekEnd: day + 86400000});

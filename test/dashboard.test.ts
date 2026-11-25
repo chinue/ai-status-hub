@@ -266,9 +266,9 @@ describe('Cost curve title formatting', () => {
 });
 
 describe('Dashboard chart refresh', () => {
-  function createCharts() {
+  function createCharts(activeProvider = 'codex') {
     const html = (DashboardPanel.prototype as any).getHtml.call(
-      { store: { getState: () => defaultState() } }, 'nonce', 'en',
+      { store: { getState: () => ({...defaultState(),activeProvider}) } }, 'nonce', 'en',
     ) as string;
     const heights: number[] = [];
     const canvas = {
@@ -296,6 +296,21 @@ describe('Dashboard chart refresh', () => {
     `).runInNewContext(sandbox);
     return { api: sandbox.api, heights, charts, titles, setHeightRatio: (ratio: number) => { sandbox.chartHeightRatio = ratio; } };
   }
+
+  it('labels the DeepSeek daily endpoint as 24:00:00 after changing dates on the same chart', () => {
+    const {api,charts} = createCharts('deepseek');
+    const day = Date.parse('2026-11-25T00:00:00+08:00');
+    for (const start of [day,day+86400000]) {
+      const end = start+86400000;
+      api.renderCostCurveChart('5h',[{tMs:start,cumulativeRmb:0},{tMs:end,cumulativeRmb:1}]);
+      const chart = charts[0];
+      const tick = chart.options.scales.x.ticks.callback;
+      expect(tick.call({max:end},start)).to.equal('00:00:00');
+      expect(tick.call({max:end},end)).to.equal('24:00:00');
+      expect(chart.options.plugins.tooltip.callbacks.title([{parsed:{x:end},chart}])).to.equal('24:00:00');
+    }
+    expect(charts).to.have.length(1);
+  });
 
   for (const windowKey of ['5h', '7d']) {
     it(`shows the selected ${windowKey} cumulative total and clears it when changing periods`, () => {

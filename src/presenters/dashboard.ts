@@ -663,6 +663,7 @@ export class DashboardPanel {
     .help-tip:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
     .progress-row { margin-bottom: 10px; }
     .progress-labels { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.9em; }
+    .deepseek-calendar-totals { display: flex; flex-wrap: nowrap; gap: 24px; margin-top: 8px; white-space: nowrap; }
     .progress-meta-row { display: flex; gap: 16px; color: var(--vscode-descriptionForeground); font-size: 0.85em; margin-top: 2px; }
     .progress-track { height: 8px; background: var(--vscode-scrollbarSlider-background); border-radius: 4px; overflow: hidden; }
     .progress-fill { height: 100%; border-radius: 4px; background: var(--vscode-progressBar-background); transition: width 0.3s ease; }
@@ -876,9 +877,9 @@ export class DashboardPanel {
       <div class="progress-labels"><span>${i18n('deepseek.webUsageLabel')}</span><span id="lbl-account-billing">—</span></div>
       <div class="progress-track" id="track-account-billing" tabindex="0"><div class="progress-fill" id="fill-account-billing" style="width:0%"></div></div>
     </div>
-    <div id="deepseek-calendar-totals" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}" title="${i18n('deepseek.calendarHint')}">
-      <div class="progress-labels"><span>${i18n('deepseek.dayWindow')}</span><span id="deepseek-cost-day">—</span></div>
-      <div class="progress-labels"><span>${i18n('deepseek.sevenDays')}</span><span id="deepseek-cost-week">—</span></div>
+    <div id="deepseek-calendar-totals" class="deepseek-calendar-totals" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}" title="${i18n('deepseek.calendarHint')}">
+      <span title="${i18n('deepseek.dayWindow')}"><span aria-hidden="true">${i18n('deepseek.dayCostIcon')}</span><span id="deepseek-cost-day">—</span></span>
+      <span title="${i18n('deepseek.sevenDays')}"><span aria-hidden="true">${i18n('deepseek.weekCostIcon')}</span><span id="deepseek-cost-week">—</span></span>
     </div>
     <div class="progress-row" id="row-5h" style="${this.store.getState().quota?.has5hLimit === false ? 'display:none' : ''}">
       <div class="progress-labels">
@@ -2210,8 +2211,8 @@ export class DashboardPanel {
       const canvas = document.getElementById(windowKey === '5h' ? 'costcurve-5h' : 'costcurve-7d');
       if (!canvas || typeof Chart === 'undefined') return;
 
-      function fmtTick(ms) {
-        if (${activeProvider === 'deepseek'}) return formatDeepseekCurveTime(ms, windowKey === '7d');
+      function fmtTick(ms, dayEndMs) {
+        if (${activeProvider === 'deepseek'}) return formatDeepseekCurveTime(ms, windowKey === '7d', dayEndMs);
         const d = new Date(ms);
         if (windowKey === '7d') {
           return (d.getMonth()+1) + '.' + d.getDate() + '-' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
@@ -2271,7 +2272,7 @@ export class DashboardPanel {
               bodyFont: { family: tooltipMono, size: 12 },
               footerFont: { family: tooltipMono, size: 11 },
               callbacks: {
-                title: items => { if (!items || !items.length) return ''; const x = items[0].parsed && typeof items[0].parsed.x === 'number' ? items[0].parsed.x : NaN; return isFinite(x) ? fmtTick(x) : ''; },
+                title: items => { if (!items || !items.length) return ''; const x = items[0].parsed && typeof items[0].parsed.x === 'number' ? items[0].parsed.x : NaN; return isFinite(x) ? fmtTick(x, items[0].chart.options.scales.x.max) : ''; },
                 label: ctx => CURRENCY_SYMBOL + Number(ctx.parsed.y || 0).toFixed(4),
               },
             },
@@ -2279,7 +2280,7 @@ export class DashboardPanel {
           scales: {
             x: {
               type: 'linear', min: xMin, max: xMax,
-              ticks: { color: fg, font: { size: 8 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8, callback: v => fmtTick(Number(v)) },
+              ticks: { color: fg, font: { size: 8 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8, callback: function(v) { return fmtTick(Number(v), this.max); } },
               grid: { display: false },
             },
             y: { ticks: { color: fg, font: { size: 10 }, callback: v => CURRENCY_SYMBOL + v }, grid: { color: fg + '22' }, beginAtZero: true },

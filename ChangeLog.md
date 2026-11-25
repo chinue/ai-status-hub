@@ -1,5 +1,16 @@
 # ChangeLog
 
+## [0.6.57] - 2026-11-25
+
+### Changed
+
+- **DeepSeek 费用单行显示**：Current Usage 的 1D / 7D 费用合并为 `1️⃣¥1.60    7️⃣¥19.18`，保留悬停标签与自然日口径说明（`src/presenters/dashboard.ts`、`src/i18n.ts`）。
+- **1D 曲线日末坐标**：右端次日零点显示为 24:00:00，气泡同步；日初仍为 00:00:00，切换日期后复用图表也使用当前日末，7D 格式保持原有行为（`src/calc.ts`、`src/presenters/dashboard.ts`）。
+
+### 验证
+
+- 类型检查、全部 472 项测试、生产编译及 `bin/ai-status-hub-0.6.57.vsix` 打包通过；新增单行图标、日末边界和图表日期切换回归测试。
+
 ## [0.6.56] - 2026-11-25
 
 ### Changed
