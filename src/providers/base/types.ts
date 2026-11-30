@@ -130,6 +130,10 @@ export interface ILocalUsageProvider {
   getRateLimits(): Promise<RateLimits | null>;
   /** Invalidate any cached scan state */
   invalidate(): void;
+  /** Discover newly created sessions immediately while retaining parsed records. */
+  refresh?(): void;
+  /** Release discovery watchers when this provider stops running. */
+  dispose?(): void;
 }
 
 export interface IPricingProvider {

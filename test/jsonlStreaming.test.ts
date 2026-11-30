@@ -60,7 +60,7 @@ describe('Bounded JSONL reading', () => {
     const parser = new KimiLocalParser([root], { scanSessions: async () => [], getRateLimits: async () => null, invalidate() {} });
     expect((await parser.scanSessions()).map(e => e.inputOther)).to.deep.equal([12]);
   });
-  it('streams Codex cumulative deltas, detects same-metadata rewrites, and reads rate limits', async () => {
+  it('streams Codex deltas, detects rewrites with preserved mtime/size via ctime, and reads rate limits', async () => {
     const file = path.join(root, 'codex.jsonl');
     const row = (input: number) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg',
       payload: { type: 'token_count', rate_limits: { primary: { used_percent: 12, window_minutes: 300 } },
@@ -73,7 +73,7 @@ describe('Bounded JSONL reading', () => {
     const stat = fs.statSync(file);
     fs.writeFileSync(file, row(10) + '\n' + row(35) + '\n');
     fs.utimesSync(file, stat.atime, stat.mtime);
-    sinon.stub(fsp, 'stat').resolves({ mtimeMs: first.mtimeMs, size: first.size });
+    sinon.stub(fsp, 'stat').resolves({ mtimeMs: first.mtimeMs, size: first.size, ctimeMs: first.ctimeMs + 1, ino: first.ino });
     const next = await (parser as any).updateFileState(file);
     expect(next.entries.map((e: any) => e.inputOther)).to.deep.equal([10, 25]);
     sinon.stub(parser as any, 'scanDir').resolves([file]);

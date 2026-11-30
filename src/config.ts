@@ -119,6 +119,11 @@ export class ConfigService {
     return Math.max(1, Math.min(60, this.cfg.get<number>('shortRefreshIntervalSeconds', 5)));
   }
 
+  get localUsagePricingSignature(): string {
+    const cfg = this.cfg;
+    return JSON.stringify([cfg.get('pricing'), cfg.get('currency'), this.deepseekOffPeakDates]);
+  }
+
   get dataRetentionDays(): number {
     return Math.max(30, Math.min(3650, this.cfg.get<number>('dataRetentionDays', 365)));
   }

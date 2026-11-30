@@ -1,5 +1,29 @@
 # AI Status Hub 设计文档索引
 
+## 提交前边界修正（0.6.61）
+
+localUsageService.ts 对应 v2-local-estimation-design.md#0661提交前边界修正2026-11-30；三个 localParser.ts 同步该文档及 v2-provider-abstraction.md#0661临时文件状态错误。目录/额度回归对应 v2-test-design.md#0661提交前边界回归。
+
+## 仪表盘 CPU 验证（2026-11-30）
+
+docs/cpu-dashboard-benchmark-2026-11-30.csv 为 0.6.60 的仪表盘关闭、各供应商单窗口、三窗口及 Codex 延长采样汇总；条件和图表加载核验位于 v2-local-estimation-design.md#仪表盘-cpu-对照2026-11-30。
+
+## 真实 CPU 验证（2026-11-30）
+
+docs/cpu-benchmark-2026-11-30.csv 为真实 VS Code 1.148.0 的无插件/0.6.57/0.6.60、单/三窗口及启动/稳定阶段 CPU 汇总；测试条件、口径与结果说明位于 v2-local-estimation-design.md#真实-vs-code-cpu-对照2026-11-30。
+
+## 目录索引补齐与共享快照 v2（0.6.60）
+
+src/services/localUsageService.ts 对应 v2-local-estimation-design.md#0660codexcline-目录索引与共享快照免重写2026-11-30；src/services/cacheService.ts 对应 v2-phase2-implementation.md#0660共享本地快照-v2-与心跳2026-11-30；src/providers/codex/localParser.ts 对应 v2-provider-abstraction.md#0660codex-目录发现共用索引。新增 test/sharedSnapshotPerformance.test.ts 及目录/续期回归对应 v2-test-design.md#shared-local-snapshots。
+
+## Kimi 目录发现优化（0.6.59）
+
+src/services/localUsageService.ts、src/providers/kimi/localParser.ts、src/providers/claude/localParser.ts 对应 v2-local-estimation-design.md#0659目录发现缓存2026-11-30；src/extension.ts 对应 v2-phase2-implementation.md#0659目录发现资源生命周期2026-11-30；src/providers/base/types.ts 对应 v2-provider-abstraction.md#0659本地解析器发现与释放协议；test/localFileIndex.test.ts 对应 v2-test-design.md#local-file-discovery。
+
+## 后台 CPU 优化（0.6.58）
+
+localUsageService.ts、Claude/Kimi localParser.ts 对应 v2-local-estimation-design.md#0658后台采集-cpu-优化2026-11-30；Codex localParser.ts 对应 v2-provider-abstraction.md#0658codex-local-parser-缓存与追加读取；extension.ts、config.ts、scheduler.ts、cacheService.ts 对应 v2-phase2-implementation.md#0658多窗口本地采集协调2026-11-30。新增 localUsagePerformance.test.ts 及既有流式/调度回归对应 v2-test-design.md#local-usage-performance。
+
 > **用途**：代码变更后，通过 `grep -r "DESIGN:" src/` 快速定位相关设计文档。
 >
 > **维护规则**：

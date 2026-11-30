@@ -9,14 +9,19 @@ import { ILocalUsageProvider, UnifiedUsageEntry, RateLimits } from '../base/type
 import { log } from '../../utils';
 import { ClaudeLogProviderId, resolveClaudeLogProvider } from '../../calc';
 import { ConfigService } from '../../config';
-import { LocalUsageService } from '../../services/localUsageService';
+import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 
 interface FileState {
   mtimeMs: number;
+  ctimeMs?: number;
+  ino?: number;
   size: number;
   entries: UnifiedUsageEntry[];
+  seenRequestIds?: Set<string>;
+  endsWithNewline?: boolean;
+  checkpoint?: string | null;
 }
 
 interface JsonlEntry {
@@ -38,6 +43,7 @@ interface JsonlEntry {
 
 export class ClaudeLocalParser implements ILocalUsageProvider {
   private fileStates = new Map<string, FileState>();
+  private readonly fileIndex: LocalFileIndex;
 
   private routingSignature = '';
   private glmVolcengineCutover = NaN;
@@ -47,7 +53,7 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
   constructor(
     private readonly providerId: ClaudeLogProviderId = 'claude',
     private readonly projectsDir = PROJECTS_DIR,
-  ) {}
+  ) { this.fileIndex = LocalUsageService.createFileIndex([projectsDir], name => name.endsWith('.jsonl')); }
 
   async scanSessions(opts?: {
     window5hStartMs?: number;
@@ -98,35 +104,51 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
   }
 
   invalidate(): void {
+    this.fileIndex.invalidate();
     this.fileStates.clear();
+  }
+
+  refresh(): void {
+    this.fileIndex.invalidate();
+  }
+
+  dispose(): void {
+    this.fileIndex.dispose();
   }
 
   private async updateFileState(filePath: string): Promise<FileState> {
     const existing = this.fileStates.get(filePath);
 
-    let stat: { mtimeMs: number; size: number };
+    let stat: { mtimeMs: number; ctimeMs: number; ino: number; size: number };
     try {
       const s = await fs.stat(filePath);
-      stat = { mtimeMs: s.mtimeMs, size: s.size };
-    } catch {
-      return existing ?? { mtimeMs: 0, size: 0, entries: [] };
+      stat = { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, ino: s.ino, size: s.size };
+    } catch (err) {
+      if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '') && existing) return existing;
+      this.fileStates.delete(filePath);
+      return { mtimeMs: 0, size: 0, entries: [] };
     }
 
-    if (existing && existing.mtimeMs === stat.mtimeMs && existing.size === stat.size) {
+    if (existing && existing.mtimeMs === stat.mtimeMs && existing.ctimeMs === stat.ctimeMs
+      && existing.ino === stat.ino && existing.size === stat.size) {
       return existing;
     }
 
     const newEntries: UnifiedUsageEntry[] = [];
-    const seenRequestIds = new Set<string>();
+    const append = existing && existing.ino === stat.ino && existing.size < stat.size && existing.endsWithNewline
+      && !!existing.checkpoint && existing.checkpoint === await LocalUsageService.jsonlCheckpoint(filePath, existing.size);
+    const seenRequestIds = new Set<string>(append ? existing.seenRequestIds : undefined);
     const result = await LocalUsageService.readJsonl(filePath, line => {
       if (!line.trim()) return;
       const entry = this.parseLine(line, seenRequestIds);
       if (entry) newEntries.push(entry);
-    });
+    }, undefined, { start: append ? existing.size : 0, ...(stat.size ? { end: stat.size - 1 } : {}) });
     if (!result) {
       return existing ?? { mtimeMs: stat.mtimeMs, size: stat.size, entries: [] };
     }
-    const fileState: FileState = { mtimeMs: stat.mtimeMs, size: stat.size, entries: newEntries };
+    const fileState: FileState = { ...stat, entries: append ? existing.entries.concat(newEntries) : newEntries,
+      seenRequestIds, endsWithNewline: result.endsWithNewline,
+      checkpoint: await LocalUsageService.jsonlCheckpoint(filePath, stat.size) };
     this.fileStates.set(filePath, fileState);
     return fileState;
   }
@@ -169,22 +191,6 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
   }
 
   private async findAllJsonlFiles(): Promise<string[]> {
-    const results: string[] = [];
-    await this.walkJsonl(this.projectsDir, 0, results);
-    return results;
-  }
-
-  private async walkJsonl(dir: string, depth: number, results: string[]): Promise<void> {
-    if (depth > 6) return;
-    try {
-      const items = await fs.readdir(dir, { withFileTypes: true });
-      for (const item of items) {
-        const filePath = path.join(dir, item.name);
-        if (item.isDirectory()) await this.walkJsonl(filePath, depth + 1, results);
-        else if (item.isFile() && item.name.endsWith('.jsonl')) results.push(filePath);
-      }
-    } catch {
-      // Missing/unreadable log directories are optional.
-    }
+    return this.fileIndex.scan();
   }
 }

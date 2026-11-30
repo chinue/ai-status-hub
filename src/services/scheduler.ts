@@ -26,6 +26,7 @@ export class Scheduler {
   private generation = 0;
   private tickInFlight = false;
   private refreshPending = false;
+  private refreshLocalPending = false;
   private tickTimeout: NodeJS.Timeout | null = null;
   private lastLongTick = 0;
   private readonly config = ConfigService.getInstance();
@@ -139,6 +140,7 @@ export class Scheduler {
     this.generation++;
     if (this.store.getState().isLoading) this.store.dispatch({ type: 'LOADING_END' });
     this.refreshPending = false;
+    this.refreshLocalPending = false;
     if (this.tickTimeout) { clearTimeout(this.tickTimeout); this.tickTimeout = null; }
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
   }
@@ -146,6 +148,7 @@ export class Scheduler {
   /** Manual refresh: force a long tick (API fetch) immediately. */
   force(): void {
     if (!this.running) return;
+    this.refreshLocalPending = true;
     log('Scheduler: force() called, triggering long tick');
     if (this.tickInFlight) {
       this.refreshPending = true;
@@ -430,6 +433,11 @@ export class Scheduler {
   private async doLongTick(generation = this.generation): Promise<void> {
     if (this.store.getState().ui.isPaused) {
       return;
+    }
+
+    if (this.refreshLocalPending) {
+      this.refreshLocalPending = false;
+      this.localUsageService.refresh?.();
     }
 
     this.store.dispatch({ type: 'LOADING_START' });

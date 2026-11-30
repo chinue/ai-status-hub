@@ -1,0 +1,13 @@
+variant,version,windows,phase,sample_seconds,logical_cpus,extension_host_avg_pct,extension_host_peak_pct,all_code_avg_pct,all_code_peak_pct
+baseline,none,1,startup,7.08,24,0.0184,0.1075,0.8828,2.7401
+baseline,none,1,steady,17.44,24,0.0,0.0,0.0485,0.2263
+baseline,none,3,startup,7.22,24,0.793,3.4239,7.4521,22.2299
+baseline,none,3,steady,17.52,24,0.0,0.0,0.13,0.7256
+old,0.6.57,1,startup,23.7,24,4.574,5.5182,4.8926,8.8183
+old,0.6.57,1,steady,23.57,24,3.6827,5.276,3.8706,5.4959
+old,0.6.57,3,startup,24.25,24,12.7757,15.7134,15.1917,30.4665
+old,0.6.57,3,steady,23.87,24,11.598,14.4456,11.9881,16.1629
+new,0.6.60,1,startup,23.53,24,2.2829,5.562,2.6039,7.7153
+new,0.6.60,1,steady,23.2,24,0.1543,0.6678,0.2834,1.4647
+new,0.6.60,3,startup,23.54,24,0.4868,3.897,2.6525,25.3565
+new,0.6.60,3,steady,23.32,24,0.3267,1.2845,0.6925,2.9211

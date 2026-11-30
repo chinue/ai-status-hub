@@ -64,6 +64,18 @@ describe('Scheduler', () => {
     (LocalUsageService as any).instance = undefined;
   });
 
+  it('bypasses shared local freshness on manual refresh without discarding incremental parser state', async () => {
+    const local = LocalUsageService.getInstance();
+    const refresh = sinon.spy(local, 'refresh');
+    sinon.stub(local, 'getLocalUsage').resolves(makeLocalUsage());
+    sinon.stub(local, 'getRateLimits').resolves(null);
+    sinon.stub(cache, 'read').resolves(null);
+    scheduler.start(); await clock.tickAsync(10);
+    expect(refresh.callCount).to.equal(0);
+    scheduler.force(); await clock.tickAsync(100);
+    expect(refresh.callCount).to.equal(1);
+  });
+
   for (const mode of ['short', 'long'] as const) {
     it(`clears reassigned local history on a ${mode} tick without altering official quota`, async () => {
       const quota = makeQuotaAt(Date.now() + 3600000, Date.now() + 86400000);

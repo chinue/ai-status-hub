@@ -6,7 +6,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import { LocalUsageService } from '../../services/localUsageService';
+import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 import { ILocalUsageProvider, UnifiedUsageEntry, RateLimits } from '../base/types';
 import { log } from '../../utils';
 
@@ -83,11 +83,19 @@ function intoTokenUsage(totals: CodexTotals): { inputOther: number; output: numb
 
 interface FileState {
   mtimeMs: number;
+  ctimeMs?: number;
+  ino?: number;
   size: number;
   contentHash: string;
   entries: UnifiedUsageEntry[];
   lineCount: number;
   lastTotals: CodexTotals | undefined;
+  lastUsageTotals?: CodexTotals;
+  model?: string;
+  endsWithNewline?: boolean;
+  rateLimits?: RateLimits | null;
+  rateLimitsTimestamp?: number;
+  checkpoint?: string | null;
 }
 
 export class CodexLocalParser implements ILocalUsageProvider {
@@ -95,8 +103,16 @@ export class CodexLocalParser implements ILocalUsageProvider {
   private currentModel: string | undefined;
   private latestRateLimits: RateLimits | null = null;
   private latestRateLimitsTimestamp = 0;
+  private readonly activeIndex: LocalFileIndex;
+  private readonly archivedIndex: LocalFileIndex;
 
-  async scanSessions(): Promise<UnifiedUsageEntry[]> {
+  constructor(private readonly sessionsDir = SESSIONS_DIR, private readonly archivedDir = ARCHIVED_DIR) {
+    this.activeIndex = LocalUsageService.createFileIndex([sessionsDir], name => name.endsWith('.jsonl'), Infinity);
+    this.archivedIndex = LocalUsageService.createFileIndex([archivedDir], name => name.endsWith('.jsonl'), Infinity);
+  }
+
+  async scanSessions(opts?: { force?: boolean }): Promise<UnifiedUsageEntry[]> {
+    if (opts?.force) this.invalidate();
     const allEntries: UnifiedUsageEntry[] = [];
     const files = await this.enumerateJsonlFiles();
 
@@ -117,31 +133,43 @@ export class CodexLocalParser implements ILocalUsageProvider {
   }
 
   invalidate(): void {
+    this.refresh();
     this.fileStates.clear();
     this.currentModel = undefined;
     this.latestRateLimits = null;
     this.latestRateLimitsTimestamp = 0;
   }
 
+  refresh(): void {
+    this.activeIndex.invalidate();
+    this.archivedIndex.invalidate();
+  }
+
+  dispose(): void {
+    this.activeIndex.dispose();
+    this.archivedIndex.dispose();
+  }
+
   async getRateLimits(): Promise<RateLimits | null> {
     // Only scan active sessions (not archived) to avoid stale rate_limits from
     // old archived files overwriting the latest value.
-    // Reset both fields so we start fresh and pick the newest timestamp.
-    this.latestRateLimits = null;
-    this.latestRateLimitsTimestamp = 0;
-    const files = await this.scanDir(SESSIONS_DIR);
+    // Select from per-file cached limits so unchanged files never need a second parse.
+    const files = await this.scanDir(this.sessionsDir);
+    let latest: RateLimits | null = null, timestamp = 0;
     for (const filePath of files) {
-      // Force re-parse to extract rate_limits regardless of fileStates cache.
-      // updateFileState skips parsing when the file is unchanged, which would
-      // leave latestRateLimits as null after we cleared it above.
-      await this.parseFile(filePath, Date.now(), false);
+      const state = await this.updateFileState(filePath);
+      const ts = state.rateLimitsTimestamp ?? 0;
+      if (state.rateLimits && (ts > timestamp || (ts === timestamp && this.isRateLimitsNewer(state.rateLimits, latest)))) {
+        latest = state.rateLimits;
+        timestamp = ts;
+      }
     }
-    return this.latestRateLimits;
+    return latest;
   }
 
   private async enumerateJsonlFiles(): Promise<string[]> {
     const results: string[] = [];
-    for (const dir of [SESSIONS_DIR, ARCHIVED_DIR]) {
+    for (const dir of [this.sessionsDir, this.archivedDir]) {
       try {
         const files = await this.scanDir(dir);
         results.push(...files);
@@ -153,59 +181,56 @@ export class CodexLocalParser implements ILocalUsageProvider {
   }
 
   private async scanDir(dir: string): Promise<string[]> {
-    const results: string[] = [];
-    try {
-      const entries = await fs.readdir(dir, { withFileTypes: true });
-      for (const entry of entries) {
-        const fullPath = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          const sub = await this.scanDir(fullPath);
-          results.push(...sub);
-        } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
-          results.push(fullPath);
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return results;
+    return (dir === this.sessionsDir ? this.activeIndex : this.archivedIndex).scan();
   }
 
   private async updateFileState(filePath: string): Promise<FileState> {
     const existing = this.fileStates.get(filePath);
 
-    let stat: { mtimeMs: number; size: number };
+    let stat: { mtimeMs: number; ctimeMs: number; size: number; ino: number };
     try {
       const s = await fs.stat(filePath);
-      stat = { mtimeMs: s.mtimeMs, size: s.size };
-    } catch {
-      return existing ?? { mtimeMs: 0, size: 0, contentHash: '', entries: [], lineCount: 0, lastTotals: undefined };
+      stat = { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, size: s.size, ino: s.ino };
+    } catch (err) {
+      if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '') && existing) return existing;
+      this.fileStates.delete(filePath);
+      return { mtimeMs: 0, size: 0, contentHash: '', entries: [], lineCount: 0, lastTotals: undefined };
     }
 
-    if (existing && existing.mtimeMs === stat.mtimeMs && existing.size === stat.size) {
-      const digest = await LocalUsageService.readJsonl(filePath);
-      if (!digest || digest.fingerprint === existing.contentHash) return existing;
+    if (existing && existing.mtimeMs === stat.mtimeMs && existing.ctimeMs === stat.ctimeMs
+      && existing.ino === stat.ino && existing.size === stat.size) {
+      return existing;
     }
-    const parsed = await this.parseFile(filePath, stat.mtimeMs);
+    // A partial last line must be retried from the beginning, not counted twice.
+    const append = existing && existing.ino === stat.ino && existing.size < stat.size && existing.endsWithNewline
+      && !!existing.checkpoint && existing.checkpoint === await LocalUsageService.jsonlCheckpoint(filePath, existing.size);
+    const parsed = await this.parseFile(filePath, stat.mtimeMs, append ? existing : undefined, stat.size);
     if (!parsed) return existing ?? { mtimeMs: stat.mtimeMs, size: stat.size, contentHash: '', entries: [], lineCount: 0, lastTotals: undefined };
-    const fileState: FileState = { mtimeMs: stat.mtimeMs, size: stat.size,
-      contentHash: parsed.fingerprint, entries: parsed.entries, lineCount: parsed.lineCount, lastTotals: parsed.lastTotals };
+    const fileState: FileState = { ...stat, contentHash: parsed.fingerprint,
+      entries: append ? existing.entries.concat(parsed.entries) : parsed.entries,
+      lineCount: (append ? existing.lineCount : 0) + parsed.lineCount, lastTotals: parsed.lastTotals,
+      lastUsageTotals: parsed.lastUsageTotals, model: this.currentModel, endsWithNewline: parsed.endsWithNewline,
+      rateLimits: this.latestRateLimits, rateLimitsTimestamp: this.latestRateLimitsTimestamp,
+      checkpoint: await LocalUsageService.jsonlCheckpoint(filePath, stat.size) };
     this.fileStates.set(filePath, fileState);
     return fileState;
   }
 
-  private async parseFile(filePath: string, fileMtimeMs: number, collectEntries = true) {
+  private async parseFile(filePath: string, fileMtimeMs: number, previous?: FileState, size?: number) {
     const entries: UnifiedUsageEntry[] = [];
-    let previousTotals: CodexTotals | undefined, lastTotals: CodexTotals | undefined;
+    let previousTotals = previous?.lastTotals, lastTotals = previous?.lastUsageTotals;
+    this.currentModel = previous?.model;
+    this.latestRateLimits = previous?.rateLimits ?? null;
+    this.latestRateLimitsTimestamp = previous?.rateLimitsTimestamp ?? 0;
     const result = await LocalUsageService.readJsonl(filePath, line => {
       if (!line.trim()) return;
       const parsed = this.parseLine(line, fileMtimeMs, previousTotals, lastTotals);
       if (!parsed) return;
-      if (collectEntries) entries.push(parsed.entry);
+      entries.push(parsed.entry);
       previousTotals = parsed.nextTotals;
       lastTotals = parsed.lastTotals;
-    });
-    return result ? { ...result, entries, lastTotals: previousTotals } : null;
+    }, undefined, { start: previous?.size ?? 0, ...(size ? { end: size - 1 } : {}) });
+    return result ? { ...result, entries, lastTotals: previousTotals, lastUsageTotals: lastTotals } : null;
   }
 
   private parseLines(

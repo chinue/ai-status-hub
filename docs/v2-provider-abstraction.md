@@ -1,5 +1,23 @@
 # AI Status Hub / ClaudeStatusEx Provider 抽象设计
 
+## 0.6.61：临时文件状态错误
+
+Claude/Kimi/Codex localParser.updateFileState 只在 ENOENT/ENOTDIR 时删除文件状态；其他 stat 错误复用已有 entries，保留旧元数据以便下一轮重试。实际文件删除、替换或新文件首次不可读的安全回退行为继续保留，避免 Windows 临时共享访问失败使跨窗口用量归零。
+
+## 0.6.60：Codex 目录发现共用索引
+
+CodexLocalParser 对活动与归档根建立独立 LocalFileIndex；scanSessions 组合两者，getRateLimits 只使用活动索引。两者共用目录缓存而不减少既有文件变化检查，不降低原有递归深度。可选 refresh/dispose 生命周期协议现由 Codex 实现，手动刷新新会话和扩展退出可同步刷新/关闭目录监听。构造函数允许传入隔离的活动/归档根用于回归测试；默认路径不变。
+
+## 0.6.59：本地解析器发现与释放协议
+
+ILocalUsageProvider 增加可选 refresh() 与 dispose()：前者仅使目录发现结果失效，保留已解析记录；后者关闭监听器，之后的 scanSessions 可以重新建立。invalidate() 仍完整清空解析缓存。Claude/Kimi 实现新协议，Kimi 同步转发至合并的 Claude 解析器；其余 Provider 无须实现。目录 IO 和原生监听统一由 LocalUsageService.createFileIndex 承担，调用方不新增直接磁盘访问。
+
+## 0.6.58：Codex local parser 缓存与追加读取
+
+替代下文 0.6.37 的未变化文件全量 MD5 校验和 getRateLimits 强制重解析策略。CodexLocalParser 根据 mtime、ctime、size 和 inode 复用文件状态；正常追加仅流式读取新增范围，保留累计 Token、最近一次用量、模型和额度状态。首尾检查点不符、截断、替换或未完成尾行均重新流式解析。模型状态按文件初始化，避免缺少 turn_context 的会话继承其他文件模型。
+
+额度随每个文件解析结果缓存，getRateLimits 只发现活动目录并更新变化文件，再按时间戳和既有 reset 时间规则选取最新额度；归档文件不参与额度选择，删除文件不保留旧额度。首次调用额度接口仍能自行扫描，不依赖调用方先执行 scanSessions。由 LocalUsageService 通过 CacheService 将精简 entries 和额度一起提供给其他窗口，不改变官方 API 优先和离线回退语义。Claude/Kimi 的相同追加机制见本地估算设计。
+
 > 版本：v1.0.0-draft  
 > 日期：2026-05-10  
 > 状态：后续参考（非 Phase 1 开发内容）  

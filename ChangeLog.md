@@ -1,5 +1,57 @@
 # ChangeLog
 
+## [0.6.61] - 2026-11-30
+
+### Fixed
+
+- **停用过程中的监听器清理**：在扫描尚未结束时停用或替换 Provider，异步发现阶段结束后再次核对生命周期并释放原解析器与 Cline 监听器；再次启用正常重建（`src/services/localUsageService.ts`）。
+- **临时文件访问失败误判删除**：Claude/Kimi/Codex 和 Cline 只在 ENOENT/ENOTDIR 时清理条目，EACCES 等暂时失败保留既有用量并重试，避免统计瞬间归零（`src/providers/*/localParser.ts`、`src/services/localUsageService.ts`）。
+- **API 等待后回退旧额度**：本地额度超过短刷新周期后重新采集，沿用上次窗口和保留天数，不重复单次 force（`src/services/localUsageService.ts`）。
+
+### 验证
+
+- 类型检查、全部 523 项测试、生产编译及 `bin/ai-status-hub-0.6.61.vsix` 打包通过；新增 5 项回归并扩充 Cline 断言，设计文档同步。真实 CPU 对照仍标记为上一版 0.6.60 的测量结果，本版只补上述边界。
+
+## [0.6.60] - 2026-11-30
+
+### Fixed
+
+- **Codex 目录重复遍历**：活动/归档根接入共享目录索引，聚合和本地额度回退复用活动文件列表，保持原有递归范围及归档额度隔离（`src/providers/codex/localParser.ts`）。
+- **Cline 来源重复遍历**：Kimi/GLM 的 Cline 消息文件接入目录索引，保留存储范围过滤与元数据缓存；默认只监听对应扩展的 globalStorage 子目录，刷新/释放及静默删除同步处理（`src/services/localUsageService.ts`）。
+- **未变化共享快照反复序列化和写盘**：独立 v2 命名空间把历史正文与百字节级心跳分离；未变化数据按值比较后只更新心跳，预热跟随窗口不重读历史；内容变化只序列化一次。保留原子发布与采集锁，覆盖不匹配/过期/损坏心跳和时钟回拨（`src/services/cacheService.ts`）。
+
+### 验证
+
+- 类型检查、全部 518 项测试、生产编译和 `bin/ai-status-hub-0.6.60.vsix` 打包通过；新增 11 项回归，设计文档与索引同步。
+- 本机六个已实现供应商在清单有效且日志未变化轮次均为 0 次目录/JSONL 正文读取。Codex 聚合约 6.8 ms、额度回退约 3.7 ms；共享快照续期约 2.6 ms（前版 39.3 ms），预热跟随读取约 0.2 ms（前版 8.8 ms）。三个独立进程只执行一次冷采集，后续未变化轮次历史快照正文重读为 0。
+- **真实 VS Code CPU 对照**：VS Code 1.148.0、24 逻辑线程、六供应商、5 秒短刷新，独立配置下 0.6.57→0.6.60 的稳定阶段扩展宿主平均占用：单窗口 3.6827%→0.1543%（降低 95.81%），三窗口合计 11.5980%→0.3267%（降低 97.18%）。已用 Windows 原生计数器交叉核对采样精度；首次历史扫描仍有短时峰值。条件及数据见本地估算设计和 `docs/cpu-benchmark-2026-11-30.csv`。
+- **真实仪表盘 CPU**：确认页面实际绘制图表后测得，单窗口整体均值约 0.27%–0.57%；三个 Codex 仪表盘等待 25 秒后延长采样约 47 秒，扩展宿主平均 0.4906%、整体平均 1.3722%、整体峰值 4.2594%。打开后的较短采样会包含更多自动刷新开销；完整条件、各模型与基线数据见本地估算设计和 `docs/cpu-dashboard-benchmark-2026-11-30.csv`。
+
+## [0.6.59] - 2026-11-30
+
+### Fixed
+
+- **Kimi 未变化轮次仍重复遍历目录**：Kimi/Claude 共用 LocalUsageService 的日志路径索引，Windows/macOS 原生目录事件使索引失效，普通内容追加继续按原周期检查。每 60 秒完整核对；监听失败、缺失根及非原生平台按 30 秒降级发现，手动刷新立即重新发现并保留增量解析状态（`src/services/localUsageService.ts`、`src/providers/kimi/localParser.ts`、`src/providers/claude/localParser.ts`）。
+- **目录监听资源释放**：拓扑变化关闭旧监听器并在下次发现时重建；停用/替换 Provider 和扩展退出时释放资源。已知文件删除即使未收到事件也能清理统计（`src/providers/base/types.ts`、`src/extension.ts`）。
+
+### 验证
+
+- 类型检查、全部 507 项测试、生产编译和 `bin/ai-status-hub-0.6.59.vsix` 打包通过；新增 15 项目录发现、降级、资源释放和真实原生监听回归，设计文档同步。
+- 本机 34,474 条 Kimi 记录未变化时完整聚合约 15–21 ms（原约 313 ms，0.6.58 约 205–249 ms），每轮目录读取由 2791 次降至 31 次，JSONL 正文读取为 0；监听器空闲 1200 ms 测得 CPU 时间 0 ms。实际 VS Code CPU 百分比待安装确认。
+
+## [0.6.58] - 2026-11-30
+
+### Fixed
+
+- **后台 CPU 持续升高**：Codex 未变化日志不再全量读取计算哈希，本地额度复用文件级解析结果。Claude/Kimi/Codex 正常追加只读取新增字节；保留累计 Token、模型、跨批去重，半行、截断和重写可安全重试（`src/providers/*/localParser.ts`、`src/services/localUsageService.ts`）。
+- **多窗口重复扫描**：相同采集配置的窗口通过 CacheService 排他锁与原子快照复用本地用量/额度；保持采集窗口优先，退出后可接管，异常释放及遗留锁恢复，存储不可写时回退独立采集（`src/extension.ts`、`src/services/cacheService.ts`）。
+- **历史记录重复计价与排序**：复用已计价对象、按模型/日期峰谷批量读取费率，Cline 文件按元数据缓存；配置变化重新计价，滚动窗口和跨日统计继续更新。手动刷新绕过共享 TTL 并保留增量状态（`src/config.ts`、`src/services/localUsageService.ts`、`src/services/scheduler.ts`）。
+
+### 验证
+
+- 类型检查、全部 492 项测试、生产编译和 `bin/ai-status-hub-0.6.58.vsix` 打包通过；新增 20 项性能/正确性回归，同步设计文档和索引。
+- 本机约 1.03 GB / 191 个 Codex 日志：未变化扫描由约 1183 ms 降至 11 ms，额度读取由约 2853 ms 降至 10 ms，均不再读取 JSONL 正文；三个独立进程仅一个执行首次扫描，其余复用快照。此为独立脚本结果，实际 VS Code CPU 百分比待安装观察。
+
 ## [0.6.57] - 2026-11-25
 
 ### Changed

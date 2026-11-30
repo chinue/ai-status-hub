@@ -1,5 +1,27 @@
 # AI Status Hub v2 Phase 2 详细实现文档
 
+## 0.6.60：共享本地快照 v2 与心跳（2026-11-30）
+
+原配额缓存 CURRENT_VERSION=3 不变。仅 collectLocalUsage 的本地采集快照使用 version=2，并将 `local-snapshot-v2:` 加入路径哈希，隔离旧扩展宿主的写入。正文仍保存 owner/updatedAt/revision/data；旁边的 `.heartbeat` 只保存 owner/updatedAt/revision。首次或内容变化先原子替换正文，再原子替换心跳；内容不变只替换心跳。两个临时文件在 finally 清理，复用既有排他采集锁和遗留锁回收。
+
+读端先 stat 正文，元数据未变则复用缓存对象；只有正文变化才重读/解析。心跳必须与正文 revision 相同、时间不早于正文发布时间且不晚于当前时间、owner 为有效 PID，才覆盖新鲜度和采集者信息。缺失、损坏、不匹配或过时心跳回退正文的发布时间，下一次采集修复，避免跨文件发布中断导致错误套用时间。系统时钟回拨使正文时间处于未来时，即使数据相同也重新发布正文，避免心跳永远早于正文。数据已发布而心跳未发布仍可安全读取正文；正文发布失败不为未落盘 revision 发布新鲜度。采集者存活优先、超时和存储不可写降级继续保留。
+
+sameLocalUsage 按不可变解析记录的引用/标量字段和小型 rate_limits 比较，不增加第二份历史对象，也不以全量 JSON 序列化判断是否变化。周期内的跟随窗口只读取百字节级心跳文件；没有新的正文版本时不会再次解析历史数据。
+
+## 0.6.59：目录发现资源生命周期（2026-11-30）
+
+LocalUsageService.refresh 在绕过共享快照 TTL 的同时调用 Provider 的可选 localUsage.refresh，使手动刷新立刻发现新会话而不丢弃已有增量解析状态。extension.ts 在停用 runtime、扩展订阅释放和 deactivate 时调用 local.dispose；切换 LocalUsageService 的 Provider 也释放旧资源。Kimi 将刷新/释放继续传给其合并的 Claude 日志解析器。dispose 不清空 Store 的已发布历史，重新启用时自动重建目录索引。详细事件失效和周期核对策略见本地估算设计的 0.6.59 节。
+
+## 0.6.58：多窗口本地采集协调（2026-11-30）
+
+extension.ts 创建各 Provider runtime 时将同一个 CacheService 注入 LocalUsageService；Store、API 请求、认证、状态栏仍各窗口独立。共享对象只包括精简 usage 和本地 rate_limits，不保存凭据或聊天正文。
+
+CacheService.collectLocalUsage 用 Provider、路由、retention、Cline 根目录的签名生成独立快照路径 `~/.codex/ai-status-hub-local-<hash>.json`。排他创建 `.lock` 文件取得单次采集权，写入持有进程 PID；采集前在锁内再次检查快照，避免并发冷启动重复工作。快照写到唯一临时文件后原子替换；正常/异常结束均释放锁，进程退出留下的锁可由下一窗口回收，回收本身也用独立 `.reap` 排他门协调。无法解析的空锁保留 30 秒，避免误删尚未写完 PID 的有效锁；等待首次快照最多 60 秒，有旧快照时可继续返回旧结果。
+
+共享 TTL 采用调用窗口的短刷新间隔。已过期的快照在原采集进程存活时给予一个额外刷新间隔加 500 ms 的续期宽限，避免窗口交替成为采集者而不断冷读历史；原窗口退出即允许接管，停止该 Provider 但进程仍存活时最迟在宽限结束后接管。正文 revision 未变化时复用已解析对象，每个 CacheService 只保留当前一个内存快照。不可写目录回退独立扫描，损坏快照重新采集。
+
+Scheduler.force 将本地刷新标记排入下一次长 tick，调用 LocalUsageService.refresh 绕过共享 TTL，保留增量解析状态；普通长 tick / 短 tick 复用刷新间隔内的结果，因此长 tick 前后两次不同锚点聚合不会重复读盘。ConfigService.localUsagePricingSignature 一次读取价格/币种/额外空闲日期配置，供派生费用缓存失效使用。
+
 ## 0.6.20 精简费用显示（2026-11-09）
 
 i18n 的 glm.apiEquivalentCost 保留翻译键，显示值缩短为 Cost / 费用，同步作用于状态栏 tooltip 和 Dashboard 表头；窗口前缀复用 dashboard.cost。费用估算说明与价格计算继续沿用 0.6.19。

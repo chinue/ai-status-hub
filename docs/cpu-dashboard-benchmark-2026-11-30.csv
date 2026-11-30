@@ -1,0 +1,13 @@
+provider,version,windows,phase,sample_seconds,logical_cpus,extension_host_avg_pct,extension_host_peak_pct,all_code_avg_pct,all_code_peak_pct
+closed,0.6.60,1,steady,23.53,24,0.1881,1.0613,0.2573,1.0613
+codex,0.6.60,1,dashboard,23.55,24,0.1769,0.6457,0.5695,1.8834
+kimi,0.6.60,1,dashboard,23.39,24,0.1976,0.7308,0.4676,1.5743
+claude,0.6.60,1,dashboard,23.31,24,0.0977,0.7859,0.2681,2.4138
+glm,0.6.60,1,dashboard,23.29,24,0.1705,0.9554,0.2879,1.6297
+volcengine,0.6.60,1,dashboard,23.33,24,0.0977,0.5589,0.279,1.2355
+deepseek,0.6.60,1,dashboard,23.23,24,0.1457,0.952,0.2915,0.952
+closed,0.6.60,3,steady,23.32,24,0.2401,1.7957,0.5138,3.2365
+codex,0.6.60,3,dashboard,23.46,24,1.9283,6.3235,3.224,10.303
+kimi,0.6.60,3,dashboard,23.38,24,0.9216,5.3031,1.8572,8.454
+deepseek,0.6.60,3,dashboard,23.44,24,0.2889,1.0635,0.9138,2.5185
+codex,0.6.60,3,settled,46.97,24,0.4906,1.4011,1.3722,4.2594

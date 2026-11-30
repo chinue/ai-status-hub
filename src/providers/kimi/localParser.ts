@@ -8,7 +8,7 @@ import * as os from 'os';
 import { ILocalUsageProvider, UnifiedUsageEntry, RateLimits } from '../base/types';
 import { log } from '../../utils';
 import { ClaudeLocalParser } from '../claude/localParser';
-import { LocalUsageService } from '../../services/localUsageService';
+import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 
 // k3.0 (Kimi Code) sessions live in ~/.kimi-code; ~/.kimi is the legacy k2.6 location.
 const DEFAULT_SESSIONS_DIRS = [
@@ -25,18 +25,24 @@ export function normalizeKimiModel(model: unknown): string | undefined {
 
 interface FileState {
   mtimeMs: number;
+  ctimeMs?: number;
+  ino?: number;
   size: number;
   entries: UnifiedUsageEntry[];
+  endsWithNewline?: boolean;
+  checkpoint?: string | null;
 }
 
 export class KimiLocalParser implements ILocalUsageProvider {
   private fileStates = new Map<string, FileState>();
   private latestRateLimits: RateLimits | null = null;
   private readonly sessionsDirs: string[];
+  private readonly fileIndex: LocalFileIndex;
 
   constructor(sessionsDirs?: string[],
     private readonly claudeUsage: ILocalUsageProvider = new ClaudeLocalParser('kimi')) {
     this.sessionsDirs = sessionsDirs ?? DEFAULT_SESSIONS_DIRS;
+    this.fileIndex = LocalUsageService.createFileIndex(this.sessionsDirs, 'wire.jsonl');
   }
 
   async scanSessions(opts?: {
@@ -87,36 +93,53 @@ export class KimiLocalParser implements ILocalUsageProvider {
   }
 
   invalidate(): void {
+    this.fileIndex.invalidate();
     this.fileStates.clear();
     this.claudeUsage.invalidate();
     this.latestRateLimits = null;
   }
 
+  refresh(): void {
+    this.fileIndex.invalidate();
+    this.claudeUsage.refresh?.();
+  }
+
+  dispose(): void {
+    this.fileIndex.dispose();
+    this.claudeUsage.dispose?.();
+  }
+
   private async updateFileState(filePath: string): Promise<FileState> {
     const existing = this.fileStates.get(filePath);
 
-    let stat: { mtimeMs: number; size: number };
+    let stat: { mtimeMs: number; ctimeMs: number; ino: number; size: number };
     try {
       const s = await fs.stat(filePath);
-      stat = { mtimeMs: s.mtimeMs, size: s.size };
-    } catch {
-      return existing ?? { mtimeMs: 0, size: 0, entries: [] };
+      stat = { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, ino: s.ino, size: s.size };
+    } catch (err) {
+      if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '') && existing) return existing;
+      this.fileStates.delete(filePath);
+      return { mtimeMs: 0, size: 0, entries: [] };
     }
 
-    if (existing && existing.mtimeMs === stat.mtimeMs && existing.size === stat.size) {
+    if (existing && existing.mtimeMs === stat.mtimeMs && existing.ctimeMs === stat.ctimeMs
+      && existing.ino === stat.ino && existing.size === stat.size) {
       return existing;
     }
 
     const newEntries: UnifiedUsageEntry[] = [];
+    const append = existing && existing.ino === stat.ino && existing.size < stat.size && existing.endsWithNewline
+      && !!existing.checkpoint && existing.checkpoint === await LocalUsageService.jsonlCheckpoint(filePath, existing.size);
     const result = await LocalUsageService.readJsonl(filePath, line => {
       if (!line.trim()) return;
       const entry = this.parseLine(line);
       if (entry) newEntries.push(entry);
-    });
+    }, undefined, { start: append ? existing.size : 0, ...(stat.size ? { end: stat.size - 1 } : {}) });
     if (!result) {
       return existing ?? { mtimeMs: stat.mtimeMs, size: stat.size, entries: [] };
     }
-    const fileState: FileState = { mtimeMs: stat.mtimeMs, size: stat.size, entries: newEntries };
+    const fileState: FileState = { ...stat, entries: append ? existing.entries.concat(newEntries) : newEntries,
+      endsWithNewline: result.endsWithNewline, checkpoint: await LocalUsageService.jsonlCheckpoint(filePath, stat.size) };
     this.fileStates.set(filePath, fileState);
     return fileState;
   }
@@ -171,30 +194,7 @@ export class KimiLocalParser implements ILocalUsageProvider {
   }
 
   private async enumerateWireJsonl(): Promise<string[]> {
-    const results: string[] = [];
-    for (const dir of this.sessionsDirs) {
-      await this.walkWireJsonl(dir, 0, results);
-    }
-    return results;
-  }
-
-  /** Recursively collect wire.jsonl files (legacy layout: 2 levels, k3.0 layout: 4 levels). */
-  private async walkWireJsonl(dir: string, depth: number, results: string[]): Promise<void> {
-    if (depth > 6) return;
-    let items: import('fs').Dirent[];
-    try {
-      items = await fs.readdir(dir, { withFileTypes: true });
-    } catch {
-      return; // ignore missing/unreadable dirs
-    }
-    for (const item of items) {
-      const p = path.join(dir, item.name);
-      if (item.isDirectory()) {
-        await this.walkWireJsonl(p, depth + 1, results);
-      } else if (item.isFile() && item.name === 'wire.jsonl') {
-        results.push(p);
-      }
-    }
+    return this.fileIndex.scan();
   }
 }
 

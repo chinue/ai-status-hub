@@ -1,5 +1,27 @@
 # AI Status Hub v2 测试设计文档
 
+## 0.6.61：提交前边界回归
+
+localFileIndex.test.ts 先红后绿增加进行中扫描在 dispose 后重新发现的清理与再次启用，以及 Claude/Kimi/Codex 的暂时 EACCES 保留缓存、真实删除清空回归；既有 Cline 范围测试补充同样的访问失败断言。localUsagePerformance.test.ts 验证 API 等待 15 秒后本地额度从 10 更新为 20，保留 30 天扫描范围且不重复 force。共 523 项测试。
+
+## Shared local snapshots
+
+0.6.60 新增 test/sharedSnapshotPerformance.test.ts，先红后绿验证未变化历史不调用完整 JSON 序列化、不重写正文；不同采集实例按值相同也只更新心跳；预热跟随实例不重读正文且复用对象；追加、仅额度变化、同长度记录修正和删除可发布；心跳 revision 不匹配、时间早于正文、缺失或不完整均安全回退/恢复；时钟回拨后可重新发布并由跟随窗口复用。既有采集者续期回归改为模拟已较早发布的正文和较新的过期心跳。
+
+test/localFileIndex.test.ts 增加 Codex 聚合/额度共用发现且归档额度不混入、Cline 过滤/零重复枚举/静默删除回归。跨进程脚本用三个独立 Node 进程验证一次冷采集及后续正文零重读；六个已实现 Provider 的耗时及次数见本地估算设计 0.6.60 节。
+
+## Local file discovery
+
+0.6.59 的 test/localFileIndex.test.ts 先红后绿验证：未变化目录零枚举；新建/删除/重命名的嵌套会话；普通内容变化不重建索引；60 秒事件丢失核对；30 秒不支持/非原生平台降级；监听失败恢复；遍历期间事件不丢失；监听关闭与再次启用；显式刷新立即发现；Claude/Kimi 追加仍更新、丢失删除事件仍清理；手动服务刷新仅更新发现缓存；替换 Provider 释放旧资源。另在 Windows/macOS 使用真实原生 watcher 验证创建嵌套日志、删除根目录和关闭资源，不使用 --exit 掩盖句柄泄漏。
+
+本机真实日志的五轮耗时、目录次数、空闲 CPU 及手动刷新结果保存在本地估算设计的 0.6.59 节。
+
+## Local usage performance
+
+0.6.58 新增 `test/localUsagePerformance.test.ts`，先运行失败测试再实现：未变化 Codex 文件及额度接口零正文读取；追加读取从旧 offset 开始且保留 Token 差量/模型；三种格式的追加、Claude 跨批去重、半行重试、截断、较大重写、删除和跨会话模型隔离；已计价对象及排序数组复用但移动窗口继续推进；配置变化自动重算价格；千条同模型记录只查询一次价格；Cline 元数据缓存；两实例并发只采集一次、Provider/配置隔离、过期重采、失败释放锁、显式失效绕过 TTL、采集者续期及进程退出/回收中断恢复。
+
+jsonlStreaming.test.ts 将保留 mtime/size 的重写测试明确为 ctime 变化，不再依赖全文件哈希。scheduler.test.ts 验证手动刷新绕过共享 TTL 且保留增量状态。另用本机真实日志和三个独立 Node 进程验证正文读取次数及耗时，结果见本地估算设计；真实 VS Code CPU 百分比仍需安装新 VSIX 后观察。
+
 ## 0.6.22 提交前回归
 
 新增三个模型计价回归，先复现 flash-gateway/glm-5.3、glm-5.3-superflash、glm-5.3-flashxy 被误判为低价型号，再收紧版本后缀匹配。Cline 会话测试仅模拟 Date 到固定本地中午，避免跨午夜时昨日记录落入当前小时的测试假设失效，保留真实异步文件 IO。完整测试共 341 项通过。

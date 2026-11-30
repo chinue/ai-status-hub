@@ -52,7 +52,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     store.dispatch({ type: 'SET_PROVIDER', payload: id });
     const cache = new CacheService();
     cache.setProviderId(id);
-    const local = new LocalUsageService();
+    const local = new LocalUsageService(undefined, cache);
     local.setProvider(provider);
     const history = new ApiHistoryService();
     history.setProviderId(id);
@@ -96,7 +96,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       const enabled = selected.includes(id) || id === activeId;
       if (enabled && !runtime.started) runtime.scheduler.start();
-      if (!enabled && runtime.started) runtime.scheduler.stop();
+      if (!enabled && runtime.started) { runtime.scheduler.stop(); runtime.local.dispose(); }
       runtime.started = enabled;
     }
     DashboardPanel.updateSelection();
@@ -208,6 +208,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       disposed = true;
       for (const runtime of runtimes.values()) {
         runtime.scheduler.stop();
+        runtime.local.dispose();
         runtime.statusBar?.dispose();
       }
     } },
@@ -219,6 +220,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 export async function deactivate(): Promise<void> {
   for (const runtime of runtimes.values()) {
     runtime.scheduler.stop();
+    runtime.local.dispose();
     runtime.statusBar?.dispose();
     const anchors = runtime.store.getState().windowAnchors;
     if (anchors) await runtime.cache.writeWindowAnchors(runtime.provider.id, anchors);
