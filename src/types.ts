@@ -408,6 +408,13 @@ export interface DeepseekCostCurveResult {
   fetchedAt?: number;
 }
 
+/** Ephemeral, account-scoped website data used only by the status-bar hover. */
+export interface DeepseekDailyCostSnapshot {
+  startMs: number;
+  currency: 'CNY' | 'USD';
+  result: DeepseekCostCurveResult;
+}
+
 export interface CostCurvePoint {
   tMs: number;
   cumulativeRmb: number | null;

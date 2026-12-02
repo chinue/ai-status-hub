@@ -209,3 +209,5 @@ calc.ts、localUsageService.ts 对应本地估算设计；scheduler.ts 对应 Ph
 calc.ts 对应本地估算；deepseek/webApi.ts、base/types.ts 对应 Provider；dashboard.ts 对应 Dashboard；extension.ts、types.ts 对应 Phase 2；i18n.ts 对应编码规范；dashboard.test.ts 对应测试设计。官网费用不写入本地用量，不新增磁盘访问。
 
 0.6.65 新增 `test/deepseekCurrentCost.test.ts` → `v2-test-design.md#deepseek-current-website-cost`，覆盖顶部本地/官网金额、独立加载和跨日隔离。calc.ts、dashboard.ts、types.ts、i18n.ts 分别同步本地估算、Dashboard、Phase 2 和编码规范。
+
+0.6.75 新增 `test/deepseekTooltip.test.ts` → `v2-test-design.md#deepseek-compact-tooltip`。statusBar.ts 对应 Phase 2，calc.ts 对应本地估算，i18n.ts 对应编码规范；专用悬停仅读内存状态，不新增磁盘/网络入口。

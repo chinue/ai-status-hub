@@ -2815,3 +2815,17 @@ Scheduler 的 anchorsFromResets / stateWindowAnchors / resolveWindowAnchorsFromF
 extension.ts 打开/切换 Dashboard 时传入实际 runtime.auth；IAuthProvider 新增可选 resolveWebToken。官网查询在本地曲线消息之后异步启动，不进入 Scheduler 余额/本地用量等待链。types.ts 新增 DeepseekCostCurveResult（ready/empty/auth/error/missing、可选 points/bucketSeconds/fetchedAt）；复用 CostCurvePoint，累计金额为所选币种，历史字段名 cumulativeRmb 不代表固定人民币。该结果不写配额或本地统计 Store。
 
 0.6.65：KimiUsageData 增加可选 officialCostDayStartMs / officialCostWeekStartMs，仅为 DeepSeek 顶部官网金额标记 UTC+8 当前周期。Dashboard 在本地 update 后独立启动当前日/周官网查询，不等待网络、不依赖历史曲线选择；结果以 officialCurrentCost（window、startMs、endMs、status、格式化 text）单独发送。当前金额与曲线的序号相互独立，共用 WebApi 缓存和请求合并；响应校验额外核对最新自然日边界。
+
+## 0.6.75：DeepSeek 状态栏悬停整理
+
+StatusBarPresenter.buildTooltip 为 DeepSeek 选择专用的紧凑内容，复用公共更新时间、版本和刷新/详情/设置/暂停操作。主体由 calc.formatDeepseekTooltipSections 生成：账号资金（已用/余额条及花费、余额、总额表）、本地 1D/7D（含缓存总 Token、请求、估算费用表）、输入/输出/缓存构成条。移除该供应商原先大段校正公式、通用配额汇总和重复五小时数据；不影响其他供应商原悬停逻辑。
+
+有余额但无校正金额时仅显示余额拆分，不虚构预算或已用百分比。离线/余额异常只用短状态与必要登录入口，保留本地表格。悬停只读 Store，不访问磁盘、不发官网请求。资金已用比例仍依据账户初始金额及余额，不是官方速率配额；本地 Token 构成合并缓存读写，统计窗口沿用 UTC+8 自然日。
+
+0.6.76：资金标题、进度条和比例放在同一 HTML 表格行；Token 图例改为独立段落，1D/7D 图形各占表格一行，不依赖 Markdown 普通换行。加入“官网·今日”费用及其实际采集时间，数据为登录账号全账户费用，不伪造官网 Token/请求数。
+
+StatusBarPresenter.render 先生成本地悬停，再独立异步补今日官网数据，使用真实 runtime.provider.auth 中的已存网站会话。没有会话或暂停时不发请求，网络/凭据异常返回短状态，旧日、旧币种、已销毁实例及变化后的会话响应丢弃。只在实例中保留 DeepseekDailyCostSnapshot，不写 Store/磁盘，也不改变配额刷新。
+
+DeepseekWebApi.getInstance 供状态栏与 Dashboard 共用原有成功 60 秒、失败 30 秒缓存及并发合并。默认状态栏可随本地更新检查缓存，仪表盘关闭时也能加载今日官网费用；打开仪表盘时当前 1D 请求复用同一缓存，不重复请求。该路径是异步网络 IO，悬停格式化本身仍只读内存。
+
+0.6.77：提交前检查补充会话变化边界。官网请求结束后重新读取凭据，再次核对日期/币种/生命周期；会话消失或更换时不仅丢弃旧响应，也立即用未连接/不可用状态清除原账号的悬停金额，不等待下一次状态刷新。更换后的会话由下一轮常规刷新查询。

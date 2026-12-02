@@ -7,6 +7,10 @@ import { makeT } from '../../i18n';
 import { ConfigService } from '../../config';
 
 export class DeepseekWebApi {
+  private static instance?: DeepseekWebApi;
+  static getInstance(): DeepseekWebApi {
+    return this.instance ??= new DeepseekWebApi();
+  }
   constructor(private readonly fetcher: typeof fetch = fetch) {}
   private readonly costCache = new Map<string, { expiresAt: number; result: DeepseekCostCurveResult }>();
   private readonly costPending = new Map<string, Promise<DeepseekCostCurveResult>>();

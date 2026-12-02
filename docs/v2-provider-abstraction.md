@@ -667,3 +667,5 @@ startWebLoginFlow 对应按钮和命令标题改为“校正 / Calibrate”。�
 相同凭据、币种和范围的并发请求合并，成功/空数据缓存 60 秒，失败缓存 30 秒，最多保留 16 个结果且只存内存；缓存不进入公共 Store 或 WebView。`IAuthProvider.resolveWebToken()` 为可选接口，扩展将已初始化 SecretStorage 的 runtime.auth 传给 Dashboard，避免 registry 新建无凭据 Provider。页面切换时旧请求最多运行到自身超时，响应会被丢弃，不阻塞本地刷新。
 
 这是网站内部接口，非公开模型 API 稳定契约；当前未执行真实账号查询。端点、认证及结构依据：[CodexBar 接入代码](https://github.com/steipete/CodexBar/blob/main/Sources/CodexBarCore/Providers/DeepSeek/DeepSeekUsageFetcher.swift)、[前端分析记录](https://github.com/dboycht/ds-usage-export/blob/main/docs/api-notes.md)。账号匹配由用户确认，不能把全账号费用宣称为本机或单个模型 API Key 花费。
+
+0.6.76：新增 DeepseekWebApi.getInstance，供状态栏今日费用与 Dashboard 费用曲线共享同一缓存和在途请求；缓存键仍含网站凭据、币种、日期范围。鉴权/超时/TLS/失败降级策略不变，不额外查询 amount 接口。状态栏新增查询仅在已有会话、未暂停且实例活动时进行，原余额及账号总额手动校正接口不变。

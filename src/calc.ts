@@ -1,6 +1,6 @@
 // DESIGN: v2-local-estimation-design.md#quota-percentage-resolution
 // AGENTS: pure-fn | fmt-here | no-side-effect
-import { CostCurvePoint, DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
+import { DeepseekDailyCostSnapshot, CostCurvePoint, DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
 
 /** Keep at least one supported provider visible as an entry to the dashboard. */
 export function normalizeStatusBarProviders(value: unknown): string[] {
@@ -1336,4 +1336,83 @@ export function formatDeepseekWebsiteTotal(
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return fmtCurrency(value, currencySymbol);
   }
   return undefined;
+}
+
+/** Compact in-memory account and local usage graphics for the status-bar hover. */
+export function formatDeepseekTooltipSections(state: AppState, locale: Locale, currencySymbol: string, website?: DeepseekDailyCostSnapshot): string {
+  const t = makeT(locale);
+  const safe = (value: unknown): number | undefined => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  const money = (value: unknown, symbol = currencySymbol) => safe(value) === undefined ? '—' : fmtCurrency(value as number, symbol);
+  const table = (header: string[], rows: string[][]) => '<pre style="margin:0;padding:4px 0;line-height:1.4;">'
+    + drawBorderTable(header, rows, header.map((_, index) => index ? 'r' : 'l')).join('\n') + '</pre>';
+  const graphic = (values: number[], colors: string[], label: string) => {
+    const total = values.reduce((sum, value) => sum + value, 0);
+    let offset = 0;
+    const segments = total > 0 ? values.map((value, index) => {
+      const width = value / total * 120;
+      const segment = `<rect x="${offset}" width="${width}" height="10" fill="${colors[index]}"/>`;
+      offset += width;
+      return segment;
+    }).join('') : '';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="10"><rect width="120" height="10" fill="#555555"/>${segments}</svg>`;
+    return `<img src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}" alt="${label}" width="120" height="10"/>`;
+  };
+  const parts = [`### 🐋 ${t('provider.deepseek')}`, ''];
+  const q = state.quota;
+  const billing = q?.accountBilling;
+  if (billing) {
+    const symbol = billing.currency === 'USD' ? '$' : '¥';
+    const total = billing.initialAmount ?? billing.spent + billing.available;
+    const pct = formatDeepseekBilling(billing, locale).usedPct;
+    if (pct !== undefined && Number.isFinite(pct) && pct >= 0) {
+      const clamped = Math.min(100, pct);
+      const label = t('deepseek.tooltipUsed') + ' ' + formatPercent(pct, 2);
+      parts.push('<table><tr><td><strong>' + t('deepseek.tooltipFunds') + '</strong></td><td>'
+        + graphic([clamped, 100 - clamped], ['#f44336', '#00c853'], label) + '</td><td>' + label + '</td></tr></table>', '');
+    } else {
+      parts.push(`**${t('deepseek.tooltipFunds')}**`, '');
+    }
+    parts.push(table([t('deepseek.spentLabel'), t('deepseek.balanceLabel'), t('deepseek.totalLabel')],
+      [[money(billing.spent, symbol), money(billing.available, symbol), money(total, symbol)]]), '');
+  } else if (q?.balance) {
+    const symbol = q.balance.currency === 'USD' ? '$' : '¥';
+    parts.push(`**${t('deepseek.tooltipFunds')}**`, '', table(
+      [t('deepseek.balanceLabel'), t('deepseek.tooltipGranted'), t('deepseek.tooltipPaid')],
+      [[money(q.balance.total, symbol), money(q.balance.granted, symbol), money(q.balance.toppedUp, symbol)]]), '');
+  }
+  if (!q?.balance || q.balance.isAvailable === false || state.error) parts.push(`⚠ ${t('deepseek.balanceUnavailableShort')}`, '');
+  const matching = website && website.startMs === deepseekCalendarWindows().dayStart
+    && website.currency === (currencySymbol === '$' ? 'USD' : 'CNY') ? website.result : undefined;
+  const amount = matching ? formatDeepseekWebsiteTotal(matching, currencySymbol) : undefined;
+  const websiteState = !matching ? t('deepseek.curveLoading') : t(matching.status === 'auth' ? 'deepseek.curveAuth'
+    : matching.status === 'missing' ? 'deepseek.curveMissing' : matching.status === 'error' ? 'deepseek.curveError'
+      : matching.status === 'empty' ? 'deepseek.curveEmpty' : 'deepseek.curveOfficial');
+  const updated = matching?.fetchedAt !== undefined && Number.isFinite(matching.fetchedAt)
+    ? formatDeepseekCurveTime(matching.fetchedAt, false) : '';
+  parts.push('<table><tr><td><strong>' + t('deepseek.tooltipWebsiteToday') + '</strong></td><td style="color:#f44336;">'
+    + (amount ?? '—') + '</td><td>' + (amount ? updated : websiteState) + '</td></tr></table>', '');
+  const local = state.localEstimate;
+  if (local) {
+    const periods = [
+      { label: t('deepseek.dayWindow'), input: local.tokensToday, output: local.tokensOutToday, read: local.tokensCacheReadToday,
+        write: local.tokensCacheCreateToday, requests: local.requestsToday, cost: local.costToday },
+      { label: t('deepseek.sevenDays'), input: local.tokensIn7d, output: local.tokensOut7d, read: local.tokensCacheRead7d,
+        write: local.tokensCacheCreate7d, requests: local.requests7d, cost: local.cost7d },
+    ];
+    parts.push(`**${t('deepseek.tooltipLocal')}**`, '', table(
+      ['', t('deepseek.tooltipTokens'), t('deepseek.tooltipRequests'), t('deepseek.tooltipEstimate')],
+      periods.map(period => {
+        const values = [period.input, period.output, period.read, period.write];
+        const total = values.every(value => safe(value) !== undefined) ? values.reduce((sum, value) => sum + value, 0) : NaN;
+        return [period.label, Number.isFinite(total) ? fmtTokens(total) : '—',
+          safe(period.requests) === undefined ? '—' : fmtNumber(period.requests), money(period.cost)];
+      })), '', '<p>' + t('deepseek.tooltipMix') + '</p>', '', '<table>');
+    for (const period of periods) {
+      const values = [period.input, period.output, period.read + period.write];
+      const valid = values.every(value => safe(value) !== undefined) && Number.isFinite(values.reduce((sum, value) => sum + value, 0));
+      parts.push(`<tr><td>${period.label}</td><td>${valid ? graphic(values, ['#3794ff', '#00c853', '#e5b567'], period.label + ' ' + t('deepseek.tooltipMix')) : '—'}</td></tr>`);
+    }
+    parts.push('</table>', '', t('deepseek.tooltipScope'));
+  }
+  return parts.join('\n');
 }

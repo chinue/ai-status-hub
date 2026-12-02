@@ -4,15 +4,16 @@ import * as vscode from 'vscode';
 import { Store } from '../store';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { formatAccountBalance, formatDeepseekBilling } from '../calc';
+import { DeepseekWebApi } from '../providers/deepseek/webApi';
+import { formatDeepseekTooltipSections, formatAccountBalance, formatDeepseekBilling } from '../calc';
 import {
   computeUtilization, formatPercent, formatPercentPadded, formatProviderStatus, remainingQuotaColor,
   fmtHours, fmtTokens, fmtCost, fmtDateTime, fmtResetTime, fmtReportedResetTime,
-  buildMiniBar, drawBorderTable,
+  buildMiniBar, drawBorderTable, deepseekCalendarWindows,
   resolveWeeklyPct, resolveWindowPct,
   resolveAuthDisplayMode, hasQuotaData,
 } from '../calc';
-import { AppState } from '../types';
+import { AppState, DeepseekDailyCostSnapshot } from '../types';
 import { IProvider } from '../providers/base/types';
 
 const UPDATE_FRAMES = ['\uD83C\uDF11', '\uD83C\uDF12', '\uD83C\uDF13', '\uD83C\uDF14', '\uD83C\uDF15', '\uD83C\uDF16', '\uD83C\uDF17', '\uD83C\uDF18'];
@@ -33,6 +34,10 @@ export class StatusBarPresenter {
   private lastSeenWindowPct: number | null = null;
   private displayName: string;
   private disposed = false;
+  private readonly deepseekWebApi = DeepseekWebApi.getInstance();
+  private officialToday?: DeepseekDailyCostSnapshot;
+  private officialRefreshInFlight = false;
+  private websiteToken?: string;
 
   constructor(private store: Store, private provider?: IProvider) {
     const alignment = this.config.statusBarAlignment;
@@ -103,9 +108,50 @@ export class StatusBarPresenter {
       void this.buildTooltip(state).then(tooltip => {
         if (!this.disposed) this.itemWeekly.tooltip = tooltip;
       }).catch(err => console.error('Status bar tooltip error', err));
+      if (state.activeProvider === 'deepseek' && !state.ui.isPaused) void this.refreshOfficialToday();
     } catch (err) {
       console.error('StatusBar render error', err);
     }
+  }
+
+  /** Keep the local hover immediately available; website IO shares the dashboard cache. */
+  private async refreshOfficialToday(): Promise<void> {
+    if (this.disposed || this.officialRefreshInFlight) return;
+    this.officialRefreshInFlight = true;
+    const startMs = deepseekCalendarWindows().dayStart;
+    const currency = this.config.currencyForProvider('deepseek').code === 'USD' ? 'USD' : 'CNY';
+    const current = () => !this.disposed && this.store.getState().activeProvider === 'deepseek'
+      && !this.store.getState().ui.isPaused && deepseekCalendarWindows().dayStart === startMs
+      && (this.config.currencyForProvider('deepseek').code === 'USD' ? 'USD' : 'CNY') === currency;
+    try {
+      const token = await this.provider?.auth.resolveWebToken?.();
+      if (!current()) return;
+      if (token !== this.websiteToken) {
+        this.websiteToken = token;
+        this.officialToday = undefined;
+      }
+      const result = token ? await this.deepseekWebApi.fetchCostCurve(token, currency, startMs, startMs + 86400000)
+        : { status: 'missing' as const };
+      if (!current()) return;
+      const latestToken = token ? await this.provider?.auth.resolveWebToken?.() : undefined;
+      if (!current()) return;
+      if (token && latestToken !== token) {
+        this.websiteToken = latestToken;
+        this.officialToday = { startMs, currency, result: { status: latestToken ? 'error' : 'missing' } };
+      } else {
+        this.officialToday = { startMs, currency, result };
+      }
+    } catch {
+      if (current()) this.officialToday = { startMs, currency, result: { status: 'error' } };
+    } finally {
+      this.officialRefreshInFlight = false;
+    }
+    try {
+      if (current()) {
+        const tooltip = await this.buildTooltip(this.store.getState());
+        if (current()) this.itemWeekly.tooltip = tooltip;
+      }
+    } catch { /* Website enrichment must never interrupt the local hover. */ }
   }
 
   private createSvgBar(util: number): string {
@@ -182,81 +228,89 @@ export class StatusBarPresenter {
     else if (state.dataSource === 'local-only') { sourceLabel = '&nbsp;*' + t('dashboard.estimate') + '*'; }
 
     const parts: string[] = [];
-    if (q?.balance && !q.accountBilling) parts.push(formatAccountBalance(q.balance, locale), '');
-    if (q?.accountBilling) {
-      const billing = formatDeepseekBilling(q.accountBilling, locale);
-      parts.push(billing.usedText, billing.summary, billing.details, '');
-    }
-    if (glmError) parts.push(`⚠ ${glmError}`, '');
-    if (!hasQuotaData(state) || state.authStatus === 'missing') {
-      parts.push(`<span style="color:var(--vscode-errorForeground);">⚠ ${t('usage.quotaUnavailable')}</span> [${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`, '');
-    }
-    if (state.localEstimate) parts.push(t(state.activeProvider === 'volcengine' ? 'volcengine.costExplanation' : state.activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated'), '');
-    if (authMode === 'degraded') {
-      parts.push(`> \uD83D\uDD10 ${t('tooltip.authDegraded')} [${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`);
-      parts.push('');
-    }
-    parts.push(`### ${this.provider?.ui.mainIcon ?? ''} ${t('tooltip.title')}${sourceLabel}`);
-    parts.push('');
-
-    // Progress bars as HTML block (layout only)
-    if (hasQuotaData(state)) {
-      parts.push(`<table style="border-collapse:collapse;width:100%;font-size:12px;">`);
-      if (q?.has5hLimit !== false) {
-        parts.push(`<tr><td style="padding:2px 6px;width:80px;"><strong>${t('tooltip.window5h')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(windowUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(windowPct, 2)}</strong></td></tr>`);
-        parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${windowResetText}</td></tr>`);
+    if (state.activeProvider === 'deepseek') {
+      parts.push(formatDeepseekTooltipSections(state, locale, this.config.currencyForProvider('deepseek').symbol, this.officialToday), '');
+      if (!q?.balance || state.authStatus === 'missing' || authMode === 'degraded') {
+        parts.push(`[${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`, '');
       }
-      if (q?.has7dLimit !== false) {
-        parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('tooltip.window7d')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(weeklyUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(weeklyPct, 2)}</strong></td></tr>`);
-        parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${weeklyResetText}</td></tr>`);
+    } else {
+      if (q?.balance && !q.accountBilling) parts.push(formatAccountBalance(q.balance, locale), '');
+      if (q?.accountBilling) {
+        const billing = formatDeepseekBilling(q.accountBilling, locale);
+        parts.push(billing.usedText, billing.summary, billing.details, '');
       }
-      if (q?.monthlyUsedPct != null) {
-        parts.push(`<tr><td style="padding:2px 6px;"><strong>${t(state.activeProvider === 'kimi' ? 'dashboard.kimiMonthTotal' : 'dashboard.planMonth')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.monthlyUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;"><strong>${formatPercent(q.monthlyUsedPct, 2)}</strong></td></tr>`);
-        parts.push(`<tr><td style="padding:2px 6px;">${t(q.monthlyFromMembership ? 'kimi.monthlyExpiry' : 'tooltip.nextReset')}</td><td colspan="2">${fmtReportedResetTime(q.monthlyResetAt)}</td></tr>`);
+      if (glmError) parts.push(`⚠ ${glmError}`, '');
+      if (!hasQuotaData(state) || state.authStatus === 'missing') {
+        parts.push(`<span style="color:var(--vscode-errorForeground);">⚠ ${t('usage.quotaUnavailable')}</span> [${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`, '');
       }
-      if (q?.monthlyCodeUsedPct != null) {
-        parts.push(`<tr><td style="padding:2px 6px;"><strong>${t(q.monthlyCodeIsShared ? 'dashboard.kimiMonthCodeShare' : 'dashboard.kimiMonthCode')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.monthlyCodeUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;"><strong>${formatPercent(q.monthlyCodeUsedPct, 2)}</strong></td></tr>`);
-        parts.push(`<tr><td style="padding:2px 6px;">${t(q.monthlyCodeIsShared ? 'kimi.monthlyExpiry' : 'tooltip.nextReset')}</td><td colspan="2">${fmtReportedResetTime(q.monthlyCodeResetAt)}</td></tr>`);
-      }
-      parts.push(`</table>`);
-    }
-    parts.push('');
-
-    // Quota Summary — Markdown table
-    if (q && !q.percentOnly) {
-      parts.push(`**${t('tooltip.table.quotaSummary')}**`);
-      parts.push('');
-      parts.push(this.preTable(
-        ['', t('tooltip.table.col.used'), t('tooltip.table.col.limit'), t('tooltip.table.col.remaining')],
-        [
-          ...(q.has5hLimit === false ? [] : [[t('tooltip.window5h'), String(q.windowUsed), String(q.windowLimit), String(q.windowRemaining)]]),
-          ...(q.has7dLimit === false ? [] : [[t('tooltip.window7d'), String(q.weeklyUsed), String(q.weeklyLimit), String(q.weeklyLimit - q.weeklyUsed)]]),
-        ],
-        ['l', 'r', 'r', 'r']
-      ));
-      if (q.parallelLimit) {
+      if (state.localEstimate) parts.push(t(state.activeProvider === 'volcengine' ? 'volcengine.costExplanation' : state.activeProvider === 'glm' ? 'glm.costExplanation' : 'usage.costEstimated'), '');
+      if (authMode === 'degraded') {
+        parts.push(`> \uD83D\uDD10 ${t('tooltip.authDegraded')} [${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`);
         parts.push('');
-        parts.push(`${t('tooltip.table.col.parallel')}: **${q.parallelLimit}**`);
+      }
+      parts.push(`### ${this.provider?.ui.mainIcon ?? ''} ${t('tooltip.title')}${sourceLabel}`);
+      parts.push('');
+
+      // Progress bars as HTML block (layout only)
+      if (hasQuotaData(state)) {
+        parts.push(`<table style="border-collapse:collapse;width:100%;font-size:12px;">`);
+        if (q?.has5hLimit !== false) {
+          parts.push(`<tr><td style="padding:2px 6px;width:80px;"><strong>${t('tooltip.window5h')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(windowUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(windowPct, 2)}</strong></td></tr>`);
+          parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${windowResetText}</td></tr>`);
+        }
+        if (q?.has7dLimit !== false) {
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('tooltip.window7d')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(weeklyUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(weeklyPct, 2)}</strong></td></tr>`);
+          parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${weeklyResetText}</td></tr>`);
+        }
+        if (q?.monthlyUsedPct != null) {
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t(state.activeProvider === 'kimi' ? 'dashboard.kimiMonthTotal' : 'dashboard.planMonth')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.monthlyUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;"><strong>${formatPercent(q.monthlyUsedPct, 2)}</strong></td></tr>`);
+          parts.push(`<tr><td style="padding:2px 6px;">${t(q.monthlyFromMembership ? 'kimi.monthlyExpiry' : 'tooltip.nextReset')}</td><td colspan="2">${fmtReportedResetTime(q.monthlyResetAt)}</td></tr>`);
+        }
+        if (q?.monthlyCodeUsedPct != null) {
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t(q.monthlyCodeIsShared ? 'dashboard.kimiMonthCodeShare' : 'dashboard.kimiMonthCode')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.monthlyCodeUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;"><strong>${formatPercent(q.monthlyCodeUsedPct, 2)}</strong></td></tr>`);
+          parts.push(`<tr><td style="padding:2px 6px;">${t(q.monthlyCodeIsShared ? 'kimi.monthlyExpiry' : 'tooltip.nextReset')}</td><td colspan="2">${fmtReportedResetTime(q.monthlyCodeResetAt)}</td></tr>`);
+        }
+        parts.push(`</table>`);
       }
       parts.push('');
-    }
 
-    // Local Usage — Markdown table (trimmed to 4 columns for tooltip width)
-    const lu = state.localEstimate;
-    if (lu && (lu.requests5h > 0 || lu.requests7d > 0 || lu.requestsThisCycle > 0)) {
-      parts.push(`**${t('tooltip.localUsage')}**`);
-      parts.push(t('usage.localScope'));
-      parts.push('');
-      parts.push(this.preTable(
-        ['', t('tooltip.table.col.input'), t('tooltip.table.col.output'), t('tooltip.table.col.cacheRead'), t('tooltip.table.col.cacheCreate'), t(state.activeProvider === 'glm' ? 'glm.apiEquivalentCost' : 'tooltip.table.col.cost')],
-        [
-          [t('tooltip.table.row.today'), fmtTokens(lu.tokensToday), fmtTokens(lu.tokensOutToday), fmtTokens(lu.tokensCacheReadToday), fmtTokens(lu.tokensCacheCreateToday), fmtCost(lu.costToday, this.config.currencyForProvider(this.provider?.id ?? state.activeProvider).symbol)],
-          ...(q?.has5hLimit === false ? [] : [[t('tooltip.table.row.5h'), fmtTokens(lu.tokensIn5h), fmtTokens(lu.tokensOut5h), fmtTokens(lu.tokensCacheRead5h), fmtTokens(lu.tokensCacheCreate5h), fmtCost(lu.cost5h, this.config.currencyForProvider(this.provider?.id ?? state.activeProvider).symbol)]]),
-          [t('tooltip.table.row.7d'), fmtTokens(lu.tokensIn7d), fmtTokens(lu.tokensOut7d), fmtTokens(lu.tokensCacheRead7d), fmtTokens(lu.tokensCacheCreate7d), fmtCost(lu.cost7d, this.config.currencyForProvider(this.provider?.id ?? state.activeProvider).symbol)],
-        ],
-        ['l', 'r', 'r', 'r', 'r', 'r']
-      ));
-      parts.push('');
+      // Quota Summary — Markdown table
+      if (q && !q.percentOnly) {
+        parts.push(`**${t('tooltip.table.quotaSummary')}**`);
+        parts.push('');
+        parts.push(this.preTable(
+          ['', t('tooltip.table.col.used'), t('tooltip.table.col.limit'), t('tooltip.table.col.remaining')],
+          [
+            ...(q.has5hLimit === false ? [] : [[t('tooltip.window5h'), String(q.windowUsed), String(q.windowLimit), String(q.windowRemaining)]]),
+            ...(q.has7dLimit === false ? [] : [[t('tooltip.window7d'), String(q.weeklyUsed), String(q.weeklyLimit), String(q.weeklyLimit - q.weeklyUsed)]]),
+          ],
+          ['l', 'r', 'r', 'r']
+        ));
+        if (q.parallelLimit) {
+          parts.push('');
+          parts.push(`${t('tooltip.table.col.parallel')}: **${q.parallelLimit}**`);
+        }
+        parts.push('');
+      }
+
+      // Local Usage — Markdown table (trimmed to 4 columns for tooltip width)
+      const lu = state.localEstimate;
+      if (lu && (lu.requests5h > 0 || lu.requests7d > 0 || lu.requestsThisCycle > 0)) {
+        parts.push(`**${t('tooltip.localUsage')}**`);
+        parts.push(t('usage.localScope'));
+        parts.push('');
+        parts.push(this.preTable(
+          ['', t('tooltip.table.col.input'), t('tooltip.table.col.output'), t('tooltip.table.col.cacheRead'), t('tooltip.table.col.cacheCreate'), t(state.activeProvider === 'glm' ? 'glm.apiEquivalentCost' : 'tooltip.table.col.cost')],
+          [
+            [t('tooltip.table.row.today'), fmtTokens(lu.tokensToday), fmtTokens(lu.tokensOutToday), fmtTokens(lu.tokensCacheReadToday), fmtTokens(lu.tokensCacheCreateToday), fmtCost(lu.costToday, this.config.currencyForProvider(this.provider?.id ?? state.activeProvider).symbol)],
+            ...(q?.has5hLimit === false ? [] : [[t('tooltip.table.row.5h'), fmtTokens(lu.tokensIn5h), fmtTokens(lu.tokensOut5h), fmtTokens(lu.tokensCacheRead5h), fmtTokens(lu.tokensCacheCreate5h), fmtCost(lu.cost5h, this.config.currencyForProvider(this.provider?.id ?? state.activeProvider).symbol)]]),
+            [t('tooltip.table.row.7d'), fmtTokens(lu.tokensIn7d), fmtTokens(lu.tokensOut7d), fmtTokens(lu.tokensCacheRead7d), fmtTokens(lu.tokensCacheCreate7d), fmtCost(lu.cost7d, this.config.currencyForProvider(this.provider?.id ?? state.activeProvider).symbol)],
+          ],
+          ['l', 'r', 'r', 'r', 'r', 'r']
+        ));
+        parts.push('');
+      }
+
     }
 
     parts.push('---');

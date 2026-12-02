@@ -30,7 +30,7 @@ export class DashboardPanel {
 
   private unsubscribeStore?: () => void;
   private selectionUpdate = Promise.resolve();
-  private readonly deepseekWebApi = new DeepseekWebApi();
+  private readonly deepseekWebApi = DeepseekWebApi.getInstance();
   private curveGeneration = 0;
   private readonly officialRequests = { '5h': 0, '7d': 0 };
   private readonly currentCostRequests = { '5h': 0, '7d': 0 };

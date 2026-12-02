@@ -950,3 +950,11 @@ calc.ts 新增 deepseekCalendarWindows（UTC+8 整日边界）、formatDeepseekD
 0.6.65：`formatDeepseekWebsiteTotal()` 仅在官网响应 ready 时，逆序取最后一个有限且非负的累计金额，调用 fmtCurrency 使用当前币种输出两位小数。未来 null 和非法值跳过，合法零值输出 0.00，无数据或失败返回 undefined。累计点不能相加。该函数用于 CURRENT USAGE 斜线后的官网金额，所有金额格式仍封装在 calc.ts。
 
 0.6.67：`formatCostCurveTitle()` 增加可选 compact（默认 false）。默认格式保持标题＋括号金额；compact 为 true 时输出“标题 金额”，空标题输出纯金额，用于 DeepSeek 标题的本地/官网独立节点。继续取最后有效累计点、跳过未来 null 并保留零值，函数独立无依赖，可序列化到 WebView。
+
+## 0.6.75：紧凑悬停格式化
+
+formatDeepseekTooltipSections(state, locale, currencySymbol) 纯函数负责 DeepSeek 悬停表格和图形。账户金额优先使用 accountBilling 的币种与初始金额；无账单时只显示余额/赠送/充值余额。账户资金条显示已用与剩余，宽度限定在 0–100%，分母无效时省略百分比图形。
+
+本地 1D/7D 的总 Token = inputOther + output + cacheRead + cacheCreation，缓存仅计一次；对应蓝/绿/黄色条分别表示输入、输出和缓存读写之和。格式复用 drawBorderTable、fmtTokens、fmtNumber 和 fmtCurrency。SVG 为内存中生成的 data URI，沿用现有状态栏图形方式，不读取磁盘或网络。非有限/负数显示为缺失或省略图形；全零构成为空灰条，不产生 NaN/Infinity。官网日/周曲线数据未写入 Store，此悬停不伪造官网周期金额，详细官网金额仍在仪表盘查看。
+
+0.6.76：formatDeepseekTooltipSections 增加可选官网快照参数。仅显示匹配 UTC+8 当前日及当前币种的官网累计费用，并使用快照 fetchedAt 显示独立更新时间；缺少、失效、异常或空数据不当作零费用。快照经现有 formatDeepseekWebsiteTotal 取最后有效累计点，官网 Token/请求数没有采集因此不显示。资金进度同一表格行，图例为段落，1D/7D 条形图各为独立表格行，避免 Markdown 换行合并。
