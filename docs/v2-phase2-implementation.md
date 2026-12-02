@@ -2809,3 +2809,9 @@ KimiUsageData.accountBilling 展示数据扩展可选 items 数组（text/label�
 ## DeepSeek 自然日调度锚点（0.6.56）
 
 Scheduler 的 anchorsFromResets / stateWindowAnchors / resolveWindowAnchorsFromFallbackChain 对 DeepSeek 统一使用 calc.deepseekCalendarWindows：window5hStartMs 为今日 UTC+8 00:00，window5hResetAtMs 为次日 00:00，window7dStartMs 为六天前 00:00，window7dResetAtMs 为次日 00:00。API 正常、短 tick、离线以及旧缓存恢复均重新推导自然日边界，不再使用旧的滚动 5h/168h 缓存。其他供应商的锚点策略保持原有行为。
+
+## 0.6.64：官网曲线独立通道
+
+extension.ts 打开/切换 Dashboard 时传入实际 runtime.auth；IAuthProvider 新增可选 resolveWebToken。官网查询在本地曲线消息之后异步启动，不进入 Scheduler 余额/本地用量等待链。types.ts 新增 DeepseekCostCurveResult（ready/empty/auth/error/missing、可选 points/bucketSeconds/fetchedAt）；复用 CostCurvePoint，累计金额为所选币种，历史字段名 cumulativeRmb 不代表固定人民币。该结果不写配额或本地统计 Store。
+
+0.6.65：KimiUsageData 增加可选 officialCostDayStartMs / officialCostWeekStartMs，仅为 DeepSeek 顶部官网金额标记 UTC+8 当前周期。Dashboard 在本地 update 后独立启动当前日/周官网查询，不等待网络、不依赖历史曲线选择；结果以 officialCurrentCost（window、startMs、endMs、status、格式化 text）单独发送。当前金额与曲线的序号相互独立，共用 WebApi 缓存和请求合并；响应校验额外核对最新自然日边界。

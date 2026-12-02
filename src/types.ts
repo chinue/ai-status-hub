@@ -255,6 +255,8 @@ export interface KimiUsageData {
   // Local JSONL aggregate
   cost5h: number;
   cost5hText: string;
+  officialCostDayStartMs?: number;
+  officialCostWeekStartMs?: number;
   costDay: number;
   cost7d: number;
   cost7dText: string;
@@ -396,6 +398,14 @@ export interface CostCurveOptionItem {
   label: string;
   startMs: number;
   endMs: number;
+}
+
+/** Website costs are account-wide and may lag behind local request logs. */
+export interface DeepseekCostCurveResult {
+  status: 'ready' | 'empty' | 'auth' | 'error' | 'missing';
+  points?: CostCurvePoint[];
+  bucketSeconds?: number;
+  fetchedAt?: number;
 }
 
 export interface CostCurvePoint {

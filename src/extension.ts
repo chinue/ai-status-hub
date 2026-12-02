@@ -108,7 +108,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     await reconcile();
     if (!disposed) {
       const runtime = runtimes.get(activeId)!;
-      DashboardPanel.createOrShow(runtime.store);
+      DashboardPanel.createOrShow(runtime.store, runtime.provider.auth);
       // A new runtime already has an immediate initial tick scheduled.
       const state = runtime.store.getState();
       if (state.lastFetchAt !== null && !state.isLoading) runtime.scheduler.force();
@@ -193,7 +193,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           const id = await resolveProviderId(config.provider);
           if (getProviderInfo(id)) activeId = id;
           await reconcile();
-          DashboardPanel.switchStore(runtimes.get(activeId)!.store);
+          DashboardPanel.switchStore(runtimes.get(activeId)!.store, runtimes.get(activeId)!.provider.auth);
         } else {
           await reconcile();
           if (e.affectsConfiguration('aiStatusHub.deepseek.initialAmount')) await config.clearDeepseekInitialAmountFallback();

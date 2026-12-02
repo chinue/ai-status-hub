@@ -1,18 +1,20 @@
-// DESIGN: v2-dashboard-design.md
+// DESIGN: v2-dashboard-design.md#deepseek-official-cost-curve
 // AGENTS: fmt->calc.ts | err->try-catch | i18n->makeT() | no-disk-IO
 import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Store } from '../store';
+import { IAuthProvider } from '../providers/base/types';
+import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
+import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { HistoryService } from '../services/historyService';
 import {
   AppState, UsageEntry, DashboardMessage, KimiUsageData, DashboardAggregates,
-  HeatmapData, CostCurveOptions, TokenPricing,
+  HeatmapData, CostCurveOptions, TokenPricing, DeepseekCostCurveResult,
 } from '../types';
 import { listProviders, getProviderInfo, getProvider } from '../providers/registry';
 
@@ -28,8 +30,12 @@ export class DashboardPanel {
 
   private unsubscribeStore?: () => void;
   private selectionUpdate = Promise.resolve();
+  private readonly deepseekWebApi = new DeepseekWebApi();
+  private curveGeneration = 0;
+  private readonly officialRequests = { '5h': 0, '7d': 0 };
+  private readonly currentCostRequests = { '5h': 0, '7d': 0 };
 
-  private constructor(private store: Store) {
+  private constructor(private store: Store, private webAuth?: IAuthProvider) {
     this.nonce = crypto.randomBytes(16).toString('hex');
     const config = ConfigService.getInstance();
     const locale = config.effectiveLanguage;
@@ -48,12 +54,14 @@ export class DashboardPanel {
       this.disposables
     );
 
-    this.bindStore(store);
+    this.bindStore(store, webAuth);
 
     this.panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
   }
 
-  private bindStore(store: Store): void {
+  private bindStore(store: Store, webAuth?: IAuthProvider): void {
+    this.curveGeneration++;
+    this.webAuth = webAuth;
     this.unsubscribeStore?.();
     this.store = store;
     const config = ConfigService.getInstance();
@@ -61,8 +69,8 @@ export class DashboardPanel {
     this.unsubscribeStore = store.subscribe(state => this.sendUpdate(state));
   }
 
-  static switchStore(store: Store): void {
-    if (DashboardPanel.instance) DashboardPanel.instance.bindStore(store);
+  static switchStore(store: Store, webAuth?: IAuthProvider): void {
+    if (DashboardPanel.instance) DashboardPanel.instance.bindStore(store, webAuth);
   }
 
   static updateSelection(): void {
@@ -72,13 +80,13 @@ export class DashboardPanel {
     });
   }
 
-  static createOrShow(store: Store): void {
+  static createOrShow(store: Store, webAuth?: IAuthProvider): void {
     if (DashboardPanel.instance) {
-      if (DashboardPanel.instance.store !== store) DashboardPanel.instance.bindStore(store);
+      if (DashboardPanel.instance.store !== store) DashboardPanel.instance.bindStore(store, webAuth);
       DashboardPanel.instance.panel.reveal(DashboardPanel.instance.panel.viewColumn);
       return;
     }
-    DashboardPanel.instance = new DashboardPanel(store);
+    DashboardPanel.instance = new DashboardPanel(store, webAuth);
   }
 
   private handleMessage(msg: any): void {
@@ -137,7 +145,7 @@ export class DashboardPanel {
       }
       case 'getCostCurve': {
         const { window, startMs, endMs } = msg;
-        if (!window || typeof startMs !== 'number' || typeof endMs !== 'number') break;
+        if (!['5h', '7d'].includes(window) || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) break;
         this.sendCostCurve(window, startMs, endMs);
         break;
       }
@@ -189,6 +197,7 @@ export class DashboardPanel {
       // ignore
     }
     this.store.dispatch({ type: 'UI_SET_LANGUAGE', payload: nextLang });
+    this.curveGeneration++;
     this.panel.webview.html = this.getHtml(this.nonce, nextLang);
   }
 
@@ -196,6 +205,11 @@ export class DashboardPanel {
     if (!this.panel.visible) return;
     const data = this.buildDashboardMessage(state);
     this.panel.webview.postMessage({ type: 'update', data });
+    if (state.activeProvider === 'deepseek') {
+      const windows = deepseekCalendarWindows();
+      void this.sendOfficialCostCurve('5h', windows.dayStart, windows.dayEnd, 'current');
+      void this.sendOfficialCostCurve('7d', windows.weekStart, windows.weekEnd, 'current');
+    }
   }
 
   private buildDashboardMessage(state: AppState): DashboardMessage {
@@ -233,6 +247,12 @@ export class DashboardPanel {
           window5hStartMs: window5hStart,
           window7dStartMs: window7dStart,
           calendarDays: state.activeProvider === 'deepseek',
+        });
+      }
+      if (!costCurveOptions && state.activeProvider === 'deepseek') {
+        const { window5hStart, window7dStart } = this.resolveDashboardWindowStarts(state, now);
+        costCurveOptions = this.historyService.buildCostCurveOptions(entries, {
+          window5hStartMs: window5hStart, window7dStartMs: window7dStart, calendarDays: true,
         });
       }
     } catch (err) {
@@ -387,6 +407,8 @@ export class DashboardPanel {
       providerType: state.activeProvider,
       cost5h: le?.cost5h ?? 0,
       cost5hText: fmtCurrency(le?.cost5h ?? 0, config.currencyForProvider(state.activeProvider).symbol),
+      officialCostDayStartMs: state.activeProvider === 'deepseek' ? deepseekCalendarWindows(now).dayStart : undefined,
+      officialCostWeekStartMs: state.activeProvider === 'deepseek' ? deepseekCalendarWindows(now).weekStart : undefined,
       costDay: le?.costToday ?? 0,
       cost7d: le?.cost7d ?? 0,
       cost7dText: fmtCurrency(le?.cost7d ?? 0, config.currencyForProvider(state.activeProvider).symbol),
@@ -426,7 +448,7 @@ export class DashboardPanel {
     const state = this.store.getState();
     const entries = state.activeProvider === 'deepseek'
       ? (state.usageEntries ?? []).filter(e => e.timestamp <= Date.now()) : state.usageEntries ?? [];
-    if (entries.length === 0) return;
+    if (entries.length === 0 && state.activeProvider !== 'deepseek') return;
     try {
       const { window5hStart, window7dStart } = this.resolveDashboardWindowStarts(state);
       const opts = this.historyService.buildCostCurveOptions(entries, {
@@ -445,9 +467,40 @@ export class DashboardPanel {
     try {
       const points = this.historyService.buildCostCurve(entries, window, startMs, endMs);
       this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points });
+      if (this.store.getState().activeProvider === 'deepseek') void this.sendOfficialCostCurve(window, startMs, endMs);
     } catch (err) {
       console.error('costCurve error', err);
     }
+  }
+
+  /** Never await website IO on the local dashboard update path. */
+  private async sendOfficialCostCurve(window: '5h' | '7d', startMs: number, endMs: number, target: 'curve' | 'current' = 'curve'): Promise<void> {
+    const store = this.store;
+    const auth = this.webAuth;
+    const generation = this.curveGeneration;
+    const requests = target === 'current' ? this.currentCostRequests : this.officialRequests;
+    const request = ++requests[window];
+    const currency = ConfigService.getInstance().currencyForProvider('deepseek').code === 'USD' ? 'USD' : 'CNY';
+    const current = () => this.store === store && this.curveGeneration === generation
+      && requests[window] === request && store.getState().activeProvider === 'deepseek'
+      && (target !== 'current' || startMs === (window === '5h' ? deepseekCalendarWindows().dayStart : deepseekCalendarWindows().weekStart))
+      && (ConfigService.getInstance().currencyForProvider('deepseek').code === 'USD' ? 'USD' : 'CNY') === currency;
+    const send = (result: DeepseekCostCurveResult | { status: 'loading' }) => {
+      if (!current()) return;
+      const payload = target === 'current'
+        ? { status: result.status, text: formatDeepseekWebsiteTotal(result, ConfigService.getInstance().currencyForProvider('deepseek').symbol) }
+        : result;
+      void this.panel.webview.postMessage({ type: target === 'current' ? 'officialCurrentCost' : 'officialCostCurve', window, startMs, endMs, ...payload });
+    };
+    try {
+      send({ status: 'loading' });
+      const token = await auth?.resolveWebToken?.();
+      if (!current()) return;
+      if (!token) { send({ status: 'missing' }); return; }
+      const result = await this.deepseekWebApi.fetchCostCurve(token, currency, startMs, endMs);
+      if (!current() || await auth?.resolveWebToken?.() !== token) return;
+      send(result);
+    } catch { send({ status: 'error' }); }
   }
 
   private sendHourlyData(date: string): void {
@@ -587,6 +640,7 @@ export class DashboardPanel {
   }
 
   private dispose(): void {
+    this.curveGeneration++;
     this.unsubscribeStore?.();
     DashboardPanel.instance = undefined;
     this.panel.dispose();
@@ -663,7 +717,8 @@ export class DashboardPanel {
     .help-tip:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
     .progress-row { margin-bottom: 10px; }
     .progress-labels { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 0.9em; }
-    .deepseek-calendar-totals { display: flex; flex-wrap: nowrap; gap: 24px; margin-top: 8px; white-space: nowrap; }
+    .deepseek-official-cost { color: #f44336; }
+    .deepseek-calendar-totals { display: flex; flex-wrap: nowrap; gap: 24px; margin-top: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .progress-meta-row { display: flex; gap: 16px; color: var(--vscode-descriptionForeground); font-size: 0.85em; margin-top: 2px; }
     .progress-track { height: 8px; background: var(--vscode-scrollbarSlider-background); border-radius: 4px; overflow: hidden; }
     .progress-fill { height: 100%; border-radius: 4px; background: var(--vscode-progressBar-background); transition: width 0.3s ease; }
@@ -840,7 +895,7 @@ export class DashboardPanel {
     }
 
     .curve-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-    .curve-title { font-size: 0.85em; font-weight: 600; }
+    .curve-title { font-variant-numeric: tabular-nums; font-size: 0.85em; font-weight: 600; }
     .curve-controls { display: flex; align-items: center; gap: 8px; }
     .curve-label { font-size: 0.75em; color: var(--vscode-descriptionForeground); }
     .ccu-select {
@@ -857,7 +912,7 @@ export class DashboardPanel {
       <button id="btn-signin" title="${i18n('dashboard.signIn')}" aria-label="${i18n('dashboard.signIn')}">${i18n('dashboard.signInIcon')}</button>
       <button id="btn-refresh">${i18n('dashboard.refresh')}</button>
       <button id="btn-toggle" title="${i18n('dashboard.toggleMode')}" aria-label="${i18n('dashboard.toggleMode')}">${i18n('dashboard.toggleModeIcon')}</button>
-      <button id="btn-lang">&#127760; ${isZh ? 'EN' : '\u4e2d'}</button>
+      <button id="btn-lang">${isZh ? 'EN' : '\u4e2d'}</button>
       <button id="btn-settings">&#9881;</button>
     </div>
   </div>
@@ -877,9 +932,9 @@ export class DashboardPanel {
       <div class="progress-labels"><span>${i18n('deepseek.webUsageLabel')}</span><span id="lbl-account-billing">—</span></div>
       <div class="progress-track" id="track-account-billing" tabindex="0"><div class="progress-fill" id="fill-account-billing" style="width:0%"></div></div>
     </div>
-    <div id="deepseek-calendar-totals" class="deepseek-calendar-totals" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}" title="${i18n('deepseek.calendarHint')}">
-      <span title="${i18n('deepseek.dayWindow')}"><span aria-hidden="true">${i18n('deepseek.dayCostIcon')}</span><span id="deepseek-cost-day">—</span></span>
-      <span title="${i18n('deepseek.sevenDays')}"><span aria-hidden="true">${i18n('deepseek.weekCostIcon')}</span><span id="deepseek-cost-week">—</span></span>
+    <div id="deepseek-calendar-totals" class="deepseek-calendar-totals" style="${activeProvider === 'deepseek' ? '' : 'display:none;'}" title="${i18n('deepseek.currentCostsHelp')}">
+      <span title="${i18n('deepseek.dayWindow')}"><span aria-hidden="true">${i18n('deepseek.dayCostIcon')}</span><span id="deepseek-cost-day">—</span>/<span id="deepseek-cost-day-official" class="deepseek-official-cost">—</span></span>
+      <span title="${i18n('deepseek.sevenDays')}"><span aria-hidden="true">${i18n('deepseek.weekCostIcon')}</span><span id="deepseek-cost-week">—</span>/<span id="deepseek-cost-week-official" class="deepseek-official-cost">—</span></span>
     </div>
     <div class="progress-row" id="row-5h" style="${this.store.getState().quota?.has5hLimit === false ? 'display:none' : ''}">
       <div class="progress-labels">
@@ -979,8 +1034,8 @@ export class DashboardPanel {
     </div>
     <div id="details-body">
       <div class="ccu-tabs" id="ccu-tabs">
-        <button class="ccu-tab active" data-tab="w5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.window5h')}</button>
-        <button class="ccu-tab" data-tab="w7d">${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.window7d')}</button>
+        <button class="ccu-tab active" data-tab="w5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.range5h')}</button>
+        <button class="ccu-tab" data-tab="w7d">${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.range7d')}</button>
         <button class="ccu-tab" data-tab="w30d">${i18n('dashboard.window30d')}</button>
         <button class="ccu-tab" data-tab="today">${i18n('dashboard.today')}</button>
         <button class="ccu-tab" data-tab="month">${i18n('dashboard.thisMonth')}</button>
@@ -1000,8 +1055,8 @@ export class DashboardPanel {
     </div>
     <div id="history-body">
       <div class="ccu-tabs" id="history-tabs" style="margin-top:8px">
-        <button class="ccu-tab active" data-range="5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.window5h')}</button>
-        <button class="ccu-tab" data-range="7d">${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.window7d')}</button>
+        <button class="ccu-tab active" data-range="5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayWindow' : 'dashboard.range5h')}</button>
+        <button class="ccu-tab" data-range="7d">${i18n(activeProvider === 'deepseek' ? 'deepseek.sevenDays' : 'dashboard.range7d')}</button>
         <button class="ccu-tab" data-range="30dwin">${i18n('dashboard.window30d')}</button>
         <button class="ccu-tab" data-range="30d">${i18n('dashboard.days30Daily')}</button>
       </div>
@@ -1423,6 +1478,22 @@ export class DashboardPanel {
       return bytes + ' B';
     }
 
+    function renderOfficialCurrentCost(msg) {
+      if (!${activeProvider === 'deepseek'} || !['5h', '7d'].includes(msg.window)) return;
+      const node = document.getElementById(msg.window === '5h' ? 'deepseek-cost-day-official' : 'deepseek-cost-week-official');
+      if (!node || node.__period !== msg.startMs) return;
+      const states = {
+        loading: '${i18n('deepseek.curveLoading')}', missing: '${i18n('deepseek.curveMissing')}',
+        auth: '${i18n('deepseek.curveAuth')}', error: '${i18n('deepseek.curveError')}', empty: '${i18n('deepseek.curveEmpty')}',
+        ready: '${i18n('deepseek.curveOfficial')}',
+      };
+      if (msg.status !== 'loading') {
+        const text = msg.status === 'ready' && typeof msg.text === 'string' ? msg.text : '—';
+        if (node.textContent !== text) node.textContent = text;
+      }
+      node.title = (states[msg.status] || '') + ' · ${i18n('deepseek.currentCostsHelp')}';
+    }
+
     function renderCurrentUsage(usage, mode) {
       const memberButton = document.getElementById('btn-kimi-membership');
       if (memberButton) {
@@ -1452,8 +1523,18 @@ export class DashboardPanel {
       accountFill.title = account ? account.details : '';
       document.getElementById('track-account-billing').title = account ? account.summary + '\\n' + account.details : '';
       document.getElementById('track-account-billing').ariaLabel = account ? account.details : '';
-      document.getElementById('deepseek-cost-day').textContent = usage.cost5hText || '';
-      document.getElementById('deepseek-cost-week').textContent = usage.cost7dText || '';
+      for (const [id, text] of [['day', usage.cost5hText || ''], ['week', usage.cost7dText || '']]) {
+        const node = document.getElementById('deepseek-cost-' + id);
+        if (node.textContent !== text) node.textContent = text;
+      }
+      for (const [id, startMs] of [['day', usage.officialCostDayStartMs], ['week', usage.officialCostWeekStartMs]]) {
+        const node = document.getElementById('deepseek-cost-' + id + '-official');
+        if (node && (node.__period !== startMs || !usage.isBalanceProvider)) {
+          node.__period = startMs;
+          node.textContent = '—';
+          node.title = '${i18n('deepseek.currentCostsHelp')}';
+        }
+      }
       document.getElementById('btn-deepseek-web').onclick = () => vscode.postMessage({ type: 'connectDeepseekWeb' });
       document.getElementById('row-5h').style.display = usage.has5hLimit === false ? 'none' : '';
       const w5h = Math.min(100, usage.utilization5h * 100 || 0);
@@ -2028,14 +2109,16 @@ export class DashboardPanel {
     }
 
     // ---- Cost Curve ----
+    const buildCostCurveGridLines = ${buildCostCurveGridLines.toString()};
     const formatDeepseekCurveTime = ${formatDeepseekCurveTime.toString()};
     const costCurveTitle = ${formatCostCurveTitle.toString()};
     const formatDeepseekDay = ${formatDeepseekDay.toString()};
     const costCurveRanges = {};
     function updateCostCurveTitle(windowKey, points) {
       const title = document.getElementById('costcurve-title-' + windowKey);
-      if (title) title.textContent = costCurveTitle(windowKey === '5h'
-        ? '${i18n(activeProvider === 'deepseek' ? 'deepseek.dayCurve' : 'dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}', points || [], CURRENCY_SYMBOL);
+      const text = costCurveTitle(${activeProvider === 'deepseek'} ? '' : (windowKey === '5h'
+        ? '${i18n('dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}'), points || [], CURRENCY_SYMBOL, ${activeProvider === 'deepseek'}) || '—';
+      if (title && title.textContent !== text) title.textContent = text;
     }
     let costCurveOptions = null;
     let costCurveChart5h = null;
@@ -2093,21 +2176,19 @@ export class DashboardPanel {
         root.innerHTML =
           '<div class="curve-block">' +
             '<div class="curve-row">' +
-              '<div class="curve-title" id="costcurve-title-5h">${i18n(activeProvider === 'deepseek' ? 'deepseek.dayCurve' : 'dashboard.costCurve5h')}</div>' +
+              '<div class="curve-title">${activeProvider === 'deepseek' ? i18n('deepseek.dayCurve') + ' (' : ''}<span id="costcurve-title-5h">${activeProvider === 'deepseek' ? '—' : i18n('dashboard.costCurve5h')}</span>${activeProvider === 'deepseek' ? '/<span id="costcurve-official-5h" class="deepseek-official-cost">—</span>)' : ''}</div>' +
               '<div class="curve-controls">' +
-                '<span class="curve-label">${i18n('dashboard.date')}</span>' +
-                '<select id="costcurve-sel-5h-date" class="ccu-select"></select>' +
-                '<span class="curve-label" style="margin-left:8px;${activeProvider === 'deepseek' ? 'display:none' : ''}">${i18n('dashboard.hour')}</span>' +
-                '<select id="costcurve-sel-5h-hour" class="ccu-select" style="${activeProvider === 'deepseek' ? 'display:none' : ''}"></select>' +
+                '<select id="costcurve-sel-5h-date" class="ccu-select" aria-label="${i18n('dashboard.date')}"></select>' +
+                '<select id="costcurve-sel-5h-hour" class="ccu-select" aria-label="${i18n('dashboard.hour')}" style="${activeProvider === 'deepseek' ? 'display:none' : ''}"></select>' +
               '</div>' +
             '</div>' +
             '<canvas id="costcurve-5h" height="160"></canvas>' +
           '</div>' +
           '<div class="curve-block" style="margin-top:10px">' +
             '<div class="curve-row">' +
-              '<div class="curve-title" id="costcurve-title-7d">${i18n('dashboard.costCurve7d')}</div>' +
-              '<div class="curve-controls"><span class="curve-label">${i18n('dashboard.selectWindow')}</span>' +
-              '<select id="costcurve-sel-7d" class="ccu-select"></select>' +
+              '<div class="curve-title">${activeProvider === 'deepseek' ? i18n('dashboard.costCurve7d') + ' (' : ''}<span id="costcurve-title-7d">${activeProvider === 'deepseek' ? '—' : i18n('dashboard.costCurve7d')}</span>${activeProvider === 'deepseek' ? '/<span id="costcurve-official-7d" class="deepseek-official-cost">—</span>)' : ''}</div>' +
+              '<div class="curve-controls">' +
+              '<select id="costcurve-sel-7d" class="ccu-select" aria-label="${i18n('dashboard.date')}"></select>' +
               '</div>' +
             '</div>' +
             '<canvas id="costcurve-7d" height="160"></canvas>' +
@@ -2205,6 +2286,35 @@ export class DashboardPanel {
       return out;
     }
 
+    function renderOfficialCostCurve(msg) {
+      if (!${activeProvider === 'deepseek'} || !['5h', '7d'].includes(msg.window)) return;
+      const chart = msg.window === '5h' ? costCurveChart5h : costCurveChart7d;
+      if (!chart || chart.options.scales.x.min !== msg.startMs || chart.options.scales.x.max !== msg.endMs) return;
+      const node = document.getElementById('costcurve-official-' + msg.window);
+      const statusLabels = {
+        loading: '${i18n('deepseek.curveLoading')}', missing: '${i18n('deepseek.curveMissing')}',
+        auth: '${i18n('deepseek.curveAuth')}', error: '${i18n('deepseek.curveError')}', empty: '${i18n('deepseek.curveEmpty')}',
+        ready: '${i18n('deepseek.curveOfficial')}',
+      };
+      if (node) {
+        if (msg.status !== 'loading') {
+          const text = msg.status === 'ready' ? costCurveTitle('', msg.points || [], CURRENCY_SYMBOL, true) || '—' : '—';
+          if (node.textContent !== text) node.textContent = text;
+        }
+        node.title = (statusLabels[msg.status] || '') + ' · ${i18n('deepseek.curveHelp')}';
+      }
+      if (msg.status === 'loading') return;
+      chart.data.datasets = chart.data.datasets.slice(0, 1);
+      if (msg.status === 'ready' && Array.isArray(msg.points) && msg.points.length) {
+        chart.data.datasets.push({ type: 'line', label: '${i18n('deepseek.curveOfficial')}',
+          data: msg.points.map(p => ({ x: Number(p.tMs), y: p.cumulativeRmb == null ? null : Number(p.cumulativeRmb) })),
+          borderColor: '#f44336', borderWidth: 2, pointRadius: 2, tension: 0, stepped: 'after',
+          fill: false, spanGaps: false,
+        });
+      }
+      chart.update('none');
+    }
+
     function renderCostCurveChart(windowKey, points) {
       updateCostCurveTitle(windowKey, points);
       if (points && points.length) costCurveRanges[windowKey] = Number(points[0].tMs) + ':' + Number(points[points.length - 1].tMs);
@@ -2227,8 +2337,13 @@ export class DashboardPanel {
       const series = densifyCostCurveSeries(rawSeries, maxGapMs);
 
       const chartRef = windowKey === '5h' ? costCurveChart5h : costCurveChart7d;
-      const lineColor = windowKey === '7d' ? '#7c4dff' : '#00c853';
+      const lineColor = !${activeProvider === 'deepseek'} && windowKey === '7d' ? '#7c4dff' : '#00c853';
       if (chartRef) {
+        if (${activeProvider === 'deepseek'} && (chartRef.options.scales.x.min !== xMin || chartRef.options.scales.x.max !== xMax)) {
+          chartRef.data.datasets = chartRef.data.datasets.slice(0, 1);
+          const status = document.getElementById('costcurve-official-' + windowKey);
+          if (status && status.textContent !== '—') status.textContent = '—';
+        }
         setCanvasHalfHeight(canvas, chartRef);
         chartRef.data.datasets[0].data = series;
         chartRef.data.datasets[0].borderColor = lineColor;
@@ -2248,10 +2363,32 @@ export class DashboardPanel {
       // Size once at creation; use Chart.js resize for later ratio changes.
       const aspectRatio = setCanvasHalfHeight(canvas);
       const chart = new Chart(canvas, {
+        plugins: [{
+          id: 'costCurveVerticalGrid',
+          beforeDatasetsDraw(chart) {
+            const x = chart.scales.x;
+            const area = chart.chartArea;
+            if (!x || !area) return;
+            const lines = buildCostCurveGridLines(x.min, x.max, windowKey, ${activeProvider === 'deepseek'});
+            const ctx = chart.ctx;
+            ctx.save();
+            ctx.lineWidth = 1;
+            for (const line of lines) {
+              const pixel = x.getPixelForValue(line.timeMs);
+              ctx.strokeStyle = line.dashed ? fg + '22' : '#3794ff66';
+              ctx.setLineDash(line.dashed ? [4, 4] : []);
+              ctx.beginPath();
+              ctx.moveTo(pixel, area.top);
+              ctx.lineTo(pixel, area.bottom);
+              ctx.stroke();
+            }
+            ctx.restore();
+          },
+        }],
         data: {
           datasets: [{
             type: 'line',
-            label: windowKey,
+            label: ${activeProvider === 'deepseek'} ? '${i18n('deepseek.curveLocal')}' : windowKey,
             data: series,
             borderColor: lineColor,
             borderWidth: 2,
@@ -2266,21 +2403,32 @@ export class DashboardPanel {
           responsive: true, animation: false,
           interaction: { mode: 'nearest', intersect: false },
           plugins: {
-            legend: { display: false },
+            legend: { display: ${activeProvider === 'deepseek'}, labels: { color: fg, boxWidth: 18, font: { size: 10 } } },
             tooltip: {
               titleFont: { family: tooltipMono, size: 12 },
               bodyFont: { family: tooltipMono, size: 12 },
               footerFont: { family: tooltipMono, size: 11 },
               callbacks: {
                 title: items => { if (!items || !items.length) return ''; const x = items[0].parsed && typeof items[0].parsed.x === 'number' ? items[0].parsed.x : NaN; return isFinite(x) ? fmtTick(x, items[0].chart.options.scales.x.max) : ''; },
-                label: ctx => CURRENCY_SYMBOL + Number(ctx.parsed.y || 0).toFixed(4),
+                label: ctx => (${activeProvider === 'deepseek'} ? ctx.dataset.label + ': ' : '') + CURRENCY_SYMBOL + Number(ctx.parsed.y || 0).toFixed(4),
               },
             },
           },
           scales: {
             x: {
               type: 'linear', min: xMin, max: xMax,
-              ticks: { color: fg, font: { size: 8 }, maxRotation: 0, autoSkip: true, maxTicksLimit: 8, callback: function(v) { return fmtTick(Number(v), this.max); } },
+              afterBuildTicks(scale) {
+                scale.ticks = buildCostCurveGridLines(scale.min, scale.max, windowKey, ${activeProvider === 'deepseek'})
+                  .filter(line => !line.dashed).map(line => ({ value: line.timeMs }));
+              },
+              ticks: { color: '#3794ff', font: { size: 8 }, maxRotation: 0, autoSkip: true,
+                maxTicksLimit: ${activeProvider === 'deepseek'} && windowKey === '5h' ? 13 : 8,
+                callback: function(v) {
+                  return ${activeProvider === 'deepseek'}
+                    ? formatDeepseekCurveTime(Number(v), windowKey === '7d', this.max, true)
+                    : fmtTick(Number(v), this.max);
+                },
+              },
               grid: { display: false },
             },
             y: { ticks: { color: fg, font: { size: 10 }, callback: v => CURRENCY_SYMBOL + v }, grid: { color: fg + '22' }, beginAtZero: true },
@@ -2297,6 +2445,9 @@ export class DashboardPanel {
       // Preserve the current curve while refreshing the same window. Only hide
       // stale data when a different window has been selected.
       if (chartRef.options.scales.x.min === x0 && chartRef.options.scales.x.max === x1) return;
+      chartRef.data.datasets = chartRef.data.datasets.slice(0, 1);
+      const status = document.getElementById('costcurve-official-' + windowKey);
+      if (status && status.textContent !== '—') status.textContent = '—';
       chartRef.data.datasets[0].data = [{ x: x0, y: null }, { x: x1, y: null }];
       chartRef.options.scales.x.min = x0;
       chartRef.options.scales.x.max = x1;
@@ -2305,7 +2456,11 @@ export class DashboardPanel {
 
     function scheduleCostCurvePending(windowKey, startMs, endMs) {
       const range = Number(startMs) + ':' + Number(endMs);
-      if (costCurveRanges[windowKey] !== range) updateCostCurveTitle(windowKey, []);
+      if (costCurveRanges[windowKey] !== range) {
+        updateCostCurveTitle(windowKey, []);
+        const official = document.getElementById('costcurve-official-' + windowKey);
+        if (official && official.textContent !== '—') official.textContent = '—';
+      }
       costCurveRanges[windowKey] = range;
       if (windowKey === '5h') {
         if (costCurvePendingTimer5h) clearTimeout(costCurvePendingTimer5h);
@@ -2389,6 +2544,10 @@ export class DashboardPanel {
       } else if (msg.type === 'costCurveOptions') {
         costCurveOptions = msg.data;
         if (costCurveOpen) renderCostCurveCard();
+      } else if (msg.type === 'officialCurrentCost') {
+        renderOfficialCurrentCost(msg);
+      } else if (msg.type === 'officialCostCurve') {
+        renderOfficialCostCurve(msg);
       } else if (msg.type === 'costCurve') {
         if (msg.window && Array.isArray(msg.points)) {
           if (msg.window === '5h') {

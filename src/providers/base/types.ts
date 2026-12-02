@@ -65,6 +65,8 @@ export interface UnifiedUsageEntry {
 }
 
 export interface IAuthProvider {
+  /** Optional website session, kept separate from model API credentials. */
+  resolveWebToken?(): Promise<string | undefined>;
   /** Resolve current available token (from file, SecretStorage, or env var) */
   resolveToken(): Promise<string | undefined>;
   /** Start login flow if applicable */

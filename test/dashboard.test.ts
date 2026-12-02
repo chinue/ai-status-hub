@@ -261,6 +261,8 @@ describe('Cost curve title formatting', () => {
     expect(format('5h curve',[{cumulativeRmb:0},{cumulativeRmb:1.71},{cumulativeRmb:null}], '\u00a5')).to.equal('5h curve (\u00a51.71)');
     expect(format('7d curve',[{cumulativeRmb:6.71}], '$')).to.equal('7d curve ($6.71)');
     expect(format('5h curve',[], '$')).to.equal('5h curve');
+    expect(format('1D curve',[{cumulativeRmb:4.98},{cumulativeRmb:null}], '$', true)).to.equal('1D curve $4.98');
+    expect(format('',[{cumulativeRmb:0}], '$', true)).to.equal('$0.00');
     expect(format('5h curve',[{cumulativeRmb:null},{cumulativeRmb:NaN}], '$')).to.equal('5h curve');
   });
 });
@@ -277,7 +279,12 @@ describe('Dashboard chart refresh', () => {
       set height(value: number) { heights.push(value); },
     };
     const charts: any[] = [];
-    const titles:Record<string,any> = {'costcurve-title-5h':{}, 'costcurve-title-7d':{}};
+    const titleWrites: Array<{ id: string; text: string }> = [];
+    const titles: Record<string, any> = {};
+    for (const id of ['costcurve-title-5h', 'costcurve-title-7d', 'costcurve-official-5h', 'costcurve-official-7d']) {
+      let value = '';
+      titles[id] = { get textContent() { return value; }, set textContent(text: string) { value = text; titleWrites.push({ id, text }); } };
+    }
     const sandbox: any = {
       document: { getElementById: (id:string) => titles[id] || canvas, body: {} },
       getComputedStyle: () => ({ getPropertyValue: () => '' }),
@@ -292,12 +299,49 @@ describe('Dashboard chart refresh', () => {
     // Execute the generated WebView functions, using a canvas whose height setter
     // records destructive bitmap resets (including identical assignments).
     new Script(html.slice(html.indexOf('    // ---- Heatmap ----'), html.indexOf('    // ---- Budget ----')) + `
-      globalThis.api = { renderCostCurveChart, scheduleCostCurvePending, cancelCostCurvePending };
+      globalThis.api = { renderCostCurveChart, renderOfficialCostCurve, scheduleCostCurvePending, cancelCostCurvePending };
     `).runInNewContext(sandbox);
-    return { api: sandbox.api, heights, charts, titles, setHeightRatio: (ratio: number) => { sandbox.chartHeightRatio = ratio; } };
+    return { api: sandbox.api, heights, charts, titles, titleWrites, setHeightRatio: (ratio: number) => { sandbox.chartHeightRatio = ratio; } };
   }
 
-  it('labels the DeepSeek daily endpoint as 24:00:00 after changing dates on the same chart', () => {
+  for (const [provider, windowKey, hours, stepHours] of [
+    ['codex', '5h', 5, 0.5], ['codex', '7d', 168, 24],
+    ['deepseek', '5h', 24, 1], ['deepseek', '7d', 168, 24],
+  ] as const) {
+    it(`draws ${provider} ${windowKey} vertical grids independently of skipped labels and follows new windows`, () => {
+      const { api, charts } = createCharts(provider);
+      const initial = Date.parse('2026-12-01T00:00:00+08:00');
+      for (const start of [initial, initial + 86400000]) {
+        const end = start + hours * 3600000;
+        api.renderCostCurveChart(windowKey, [{ tMs: start, cumulativeRmb: 0 }, { tMs: end, cumulativeRmb: null }]);
+        const chart = charts[0];
+        const positions: number[] = [], dashes: number[][] = [], colors: string[] = [];
+        const ctx = { save: sinon.spy(), restore: sinon.spy(), beginPath() {},
+          setLineDash: (dash: number[]) => dashes.push(Array.from(dash)),
+          moveTo: (x: number, y: number) => { positions.push(x); expect(y).to.equal(10); },
+          lineTo: (_x: number, y: number) => expect(y).to.equal(170), strokeStyle: '',
+          stroke: sinon.spy(function () { colors.push(ctx.strokeStyle); }) };
+        chart.ctx = ctx; chart.chartArea = { top: 10, bottom: 170 };
+        chart.scales = { x: { min: start, max: end, getPixelForValue: (value: number) => (value - start) / 3600000 } };
+        const plugin = chart.plugins.find((item: any) => item.id === 'costCurveVerticalGrid');
+        expect(plugin).not.to.equal(undefined);
+        plugin.beforeDatasetsDraw(chart);
+        expect(positions).to.deep.equal(Array.from({ length: hours / stepHours + 1 }, (_, i) => i * stepHours));
+        expect(dashes).to.deep.equal(positions.map((_, i) => windowKey === '7d' || i % 2 === 0 ? [] : [4, 4]));
+        expect(chart.options.scales.x.ticks.color).to.equal('#3794ff');
+        expect(colors).to.deep.equal(positions.map((_, i) => windowKey === '7d' || i % 2 === 0 ? '#3794ff66' : '#cccccc22'));
+        const scale = { min: start, max: end, ticks: [] as any[] };
+        chart.options.scales.x.afterBuildTicks(scale);
+        expect(scale.ticks.map(t => (t.value - start) / 3600000)).to.deep.equal(
+          positions.filter((_, i) => windowKey === '7d' || i % 2 === 0));
+        expect(ctx.save.calledOnce).to.equal(true); expect(ctx.restore.calledOnce).to.equal(true);
+        expect(ctx.stroke.callCount).to.equal(positions.length);
+      }
+      expect(charts).to.have.length(1);
+    });
+  }
+
+  it('uses compact DeepSeek daily axis labels and full tooltip times after changing dates on the same chart', () => {
     const {api,charts} = createCharts('deepseek');
     const day = Date.parse('2026-11-25T00:00:00+08:00');
     for (const start of [day,day+86400000]) {
@@ -305,11 +349,75 @@ describe('Dashboard chart refresh', () => {
       api.renderCostCurveChart('5h',[{tMs:start,cumulativeRmb:0},{tMs:end,cumulativeRmb:1}]);
       const chart = charts[0];
       const tick = chart.options.scales.x.ticks.callback;
-      expect(tick.call({max:end},start)).to.equal('00:00:00');
-      expect(tick.call({max:end},end)).to.equal('24:00:00');
+      expect(tick.call({max:end},start)).to.equal('0');
+      expect(tick.call({max:end},start + 2 * 3600000)).to.equal('2');
+      expect(tick.call({max:end},start + 22 * 3600000)).to.equal('22');
+      expect(tick.call({max:end},end)).to.equal('24');
       expect(chart.options.plugins.tooltip.callbacks.title([{parsed:{x:end},chart}])).to.equal('24:00:00');
     }
     expect(charts).to.have.length(1);
+  });
+
+  it('adds the website red curve independently, preserves it on local refresh, and rejects stale windows', () => {
+    const { api, charts } = createCharts('deepseek');
+    const start = Date.parse('2026-12-01T00:00:00+08:00'), end = start + 86400000;
+    const points = [{ tMs: start, cumulativeRmb: 0 }, { tMs: end, cumulativeRmb: 2 }];
+    api.renderCostCurveChart('7d', points);
+    expect(charts[0].data.datasets).to.have.length(1);
+    expect(charts[0].data.datasets[0].borderColor).to.equal('#00c853');
+    api.renderOfficialCostCurve({ window: '7d', startMs: start, endMs: end, status: 'ready', points });
+    expect(charts[0].data.datasets).to.have.length(2);
+    expect(charts[0].data.datasets[1].borderColor).to.equal('#f44336');
+    expect(charts[0].data.datasets[1].stepped).to.equal('after');
+    api.renderCostCurveChart('7d', points);
+    expect(charts[0].data.datasets).to.have.length(2);
+    api.renderOfficialCostCurve({ window: '7d', startMs: start - 86400000, endMs: start, status: 'error' });
+    expect(charts[0].data.datasets).to.have.length(2);
+    api.renderOfficialCostCurve({ window: '7d', startMs: start, endMs: end, status: 'auth' });
+    expect(charts[0].data.datasets).to.have.length(1);
+    expect(charts[0].data.datasets[0].data.slice(-1)[0].y).to.equal(2);
+    api.renderOfficialCostCurve({ window: '7d', startMs: start, endMs: end, status: 'ready', points });
+    api.renderCostCurveChart('7d', [{ tMs: end, cumulativeRmb: 0 }, { tMs: end + 86400000, cumulativeRmb: 1 }]);
+    expect(charts[0].data.datasets).to.have.length(1);
+  });
+
+  for (const windowKey of ['5h', '7d']) {
+    it(`combines DeepSeek ${windowKey} local and official title amounts without rewriting them during refresh`, () => {
+      const { api, titles, titleWrites } = createCharts('deepseek');
+      const start = 1000, end = 3000;
+      const points = [{ tMs: start, cumulativeRmb: 0 }, { tMs: 2000, cumulativeRmb: 4.98 }, { tMs: end, cumulativeRmb: null }];
+      const official = { window: windowKey, startMs: start, endMs: end, status: 'ready', points: [{ tMs: start, cumulativeRmb: 0 }, { tMs: end, cumulativeRmb: 6.02 }] };
+      api.renderCostCurveChart(windowKey, points);
+      api.renderOfficialCostCurve(official);
+      const local = titles['costcurve-title-' + windowKey], remote = titles['costcurve-official-' + windowKey];
+      expect(local.textContent).to.equal('$4.98');
+      expect(remote.textContent).to.equal('$6.02');
+      titleWrites.length = 0;
+      for (let i = 0; i < 3; i++) {
+        api.renderCostCurveChart(windowKey, points);
+        api.renderOfficialCostCurve({ ...official, status: 'loading' });
+        expect(remote.textContent).to.equal('$6.02');
+        api.renderOfficialCostCurve(official);
+      }
+      expect(titleWrites).to.deep.equal([]);
+      api.renderOfficialCostCurve({ ...official, status: 'auth' }); expect(remote.textContent).to.equal('—');
+      api.renderOfficialCostCurve(official);
+      api.scheduleCostCurvePending(windowKey, 4000, 5000);
+      expect(remote.textContent).to.equal('—');
+      api.cancelCostCurvePending(windowKey);
+    });
+  }
+
+  it('uses UTC+8 dates on the DeepSeek weekly axis and keeps full tooltip times', () => {
+    const { api, charts } = createCharts('deepseek');
+    const start = Date.parse('2026-11-30T00:00:00+08:00');
+    const end = start + 7 * 86400000;
+    api.renderCostCurveChart('7d', [{ tMs: start, cumulativeRmb: 0 }, { tMs: end, cumulativeRmb: 1 }]);
+    const chart = charts[0];
+    const tick = chart.options.scales.x.ticks.callback;
+    expect(tick.call({ max: end }, start)).to.equal('11.30');
+    expect(tick.call({ max: end }, start + 86400000)).to.equal('12.1');
+    expect(chart.options.plugins.tooltip.callbacks.title([{ parsed: { x: start }, chart }])).to.equal('11.30-00:00');
   });
 
   for (const windowKey of ['5h', '7d']) {
@@ -317,15 +425,15 @@ describe('Dashboard chart refresh', () => {
       const {api,titles}=createCharts();
       const points=[{tMs:1000,cumulativeRmb:0},{tMs:1500,cumulativeRmb:1},{tMs:1800,cumulativeRmb:1.71},{tMs:2000,cumulativeRmb:null}];
       api.renderCostCurveChart(windowKey,points);
-      expect(titles['costcurve-title-'+windowKey].textContent).to.equal(windowKey+' curve ($1.71)');
+      expect(titles['costcurve-title-'+windowKey].textContent).to.equal((windowKey === '5h' ? '5H' : '7D') + ' ($1.71)');
       api.scheduleCostCurvePending(windowKey,1000,2000);
       expect(titles['costcurve-title-'+windowKey].textContent).to.include('$1.71');
       api.cancelCostCurvePending(windowKey);
       api.scheduleCostCurvePending(windowKey,3000,4000);
-      expect(titles['costcurve-title-'+windowKey].textContent).to.equal(windowKey+' curve');
+      expect(titles['costcurve-title-'+windowKey].textContent).to.equal(windowKey === '5h' ? '5H' : '7D');
       api.cancelCostCurvePending(windowKey);
       api.renderCostCurveChart(windowKey,[{tMs:3000,cumulativeRmb:0},{tMs:4000,cumulativeRmb:0}]);
-      expect(titles['costcurve-title-'+windowKey].textContent).to.equal(windowKey+' curve ($0.00)');
+      expect(titles['costcurve-title-'+windowKey].textContent).to.equal((windowKey === '5h' ? '5H' : '7D') + ' ($0.00)');
     });
 
     it(`keeps the ${windowKey} curve visible while a same-window refresh is delayed`, () => {
@@ -494,5 +602,38 @@ describe('Dashboard cost curve window selection', () => {
     expect(ui.request('7d').startMs).to.equal(nextWeek + 7 * 24 * hour);
     ui.refresh(start, nextWeek + 14 * 24 * hour);
     expect(ui.request('7d').startMs).to.equal(nextWeek + 14 * 24 * hour);
+  });
+});
+
+describe('Compact dashboard labels', () => {
+  it('uses compact control and window labels in both languages for every provider', () => {
+    for (const locale of ['en', 'zh-CN']) {
+      for (const provider of ['deepseek', 'codex', 'kimi', 'claude', 'glm', 'volcengine', 'cursor']) {
+        const html = (DashboardPanel.prototype as any).getHtml.call(
+          { store: { getState: () => ({ ...defaultState(), activeProvider: provider }) } }, 'nonce', locale) as string;
+        for (const [attribute, label] of [['data-tab="w5h"', provider === 'deepseek' ? '1D' : '5H'],
+          ['data-tab="w7d"', '7D'], ['data-tab="w30d"', '30D'], ['data-range="5h"', provider === 'deepseek' ? '1D' : '5H'],
+          ['data-range="7d"', '7D'], ['data-range="30dwin"', '30D']]) expect(html).to.include(attribute + '>' + label + '</button>');
+        expect(html).to.include("secondsAgo: '" + (locale === 'en' ? '{0}s' : '{0}秒') + "'");
+        expect(html).to.include('<button id="btn-lang">' + (locale === 'en' ? '中' : 'EN') + '</button>');
+        expect(html).not.to.include('<span class="curve-label">' + (locale === 'en' ? 'Date' : '日期') + '</span>');
+        expect(html).to.include('id="costcurve-sel-7d" class="ccu-select" aria-label="' + (locale === 'en' ? 'Date' : '日期') + '"');
+        if (provider !== 'deepseek') {
+          expect(html).to.include('id="costcurve-title-5h">5H</span>');
+          expect(html).not.to.include('<span class="curve-label">D</span>');
+          expect(html).not.to.include('>H</span>');
+          expect(html).to.include('id="costcurve-sel-5h-hour" class="ccu-select" aria-label="' + (locale === 'en' ? 'Hour' : '小时') + '"');
+        } else {
+          expect(html.indexOf('id="costcurve-official-5h"')).to.be.lessThan(html.indexOf('<canvas id="costcurve-5h"'));
+          expect(html.indexOf('id="costcurve-official-7d"')).to.be.lessThan(html.indexOf('<canvas id="costcurve-7d"'));
+          expect(html).to.include('id="costcurve-official-5h" class="deepseek-official-cost"');
+          expect(html).to.include('<div class="curve-title">1D (<span');
+          expect(html).to.include('<div class="curve-title">7D (<span');
+          for (const key of ['5h', '7d']) {
+            expect(html).to.include(' (<span id="costcurve-title-' + key + '">—</span>/<span id="costcurve-official-' + key + '" class="deepseek-official-cost">—</span>)</div>');
+          }
+        }
+      }
+    }
   });
 });

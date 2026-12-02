@@ -1,6 +1,6 @@
 // DESIGN: v2-local-estimation-design.md#quota-percentage-resolution
 // AGENTS: pure-fn | fmt-here | no-side-effect
-import { DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
+import { CostCurvePoint, DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
 
 /** Keep at least one supported provider visible as an entry to the dashboard. */
 export function normalizeStatusBarProviders(value: unknown): string[] {
@@ -1225,10 +1225,13 @@ export function calculateHeatmapLayout(width: number, columns: number) {
 }
 
 /** Curve samples already contain cumulative cost; trailing future gaps are not zero usage. */
-export function formatCostCurveTitle(label: string, points: Array<{ cumulativeRmb: number | null }>, symbol: string): string {
+export function formatCostCurveTitle(label: string, points: Array<{ cumulativeRmb: number | null }>, symbol: string, compact = false): string {
   for (let i = points.length - 1; i >= 0; i--) {
     const cost = points[i].cumulativeRmb;
-    if (typeof cost === 'number' && Number.isFinite(cost)) return label + ' (' + symbol + cost.toFixed(2) + ')';
+    if (typeof cost === 'number' && Number.isFinite(cost)) {
+      const amount = symbol + cost.toFixed(2);
+      return compact ? (label ? label + ' ' : '') + amount : label + ' (' + amount + ')';
+    }
   }
   return label;
 }
@@ -1254,13 +1257,83 @@ export function deepseekCalendarDate(timestamp: number) {
 }
 
 /** Standalone so the same formatter can be embedded in the WebView. */
-export function formatDeepseekCurveTime(timestamp: number, weekly: boolean, dayEndMs?: number): string {
+export function formatDeepseekCurveTime(timestamp: number, weekly: boolean, dayEndMs?: number, compact = false): string {
   const d = new Date(timestamp + 8 * 3600 * 1000);
   if (!weekly && timestamp === dayEndMs && d.getUTCHours() === 0 && d.getUTCMinutes() === 0 && d.getUTCSeconds() === 0) {
-    return '24:00:00';
+    return compact ? '24' : '24:00:00';
   }
+  if (compact) return weekly ? `${d.getUTCMonth() + 1}.${d.getUTCDate()}` : String(d.getUTCHours());
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
   return weekly ? `${d.getUTCMonth() + 1}.${d.getUTCDate()}-${hh}:${mm}`
     : `${hh}:${mm}:${String(d.getUTCSeconds()).padStart(2, '0')}`;
+}
+
+/** Grid positions are relative to the selected window, independent of axis label skipping. */
+export function buildCostCurveGridLines(
+  startMs: number, endMs: number, windowKey: '5h' | '7d', deepseek = false,
+): { timeMs: number; dashed: boolean }[] {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
+  const weekly = windowKey === '7d';
+  const stepMs = (weekly ? 24 * 60 : deepseek ? 60 : 30) * 60000;
+  const count = Math.min(1000, Math.floor((endMs - startMs) / stepMs) + 1);
+  return Array.from({ length: count }, (_, index) => ({
+    timeMs: startMs + index * stepMs,
+    dashed: !weekly && index % 2 === 1,
+  }));
+}
+
+/** Parse the platform cost buckets without pricing tokens or mixing billing currencies. */
+export function parseDeepseekCostCurve(
+  value: unknown, currency: 'CNY' | 'USD', startMs: number, endMs: number, now = Date.now(),
+): { points: CostCurvePoint[]; bucketSeconds: number } | null {
+  const raw = value as any;
+  if (!raw || raw.code !== 0 || raw.data?.biz_code !== 0) return null;
+  const data = raw.data.biz_data;
+  if (!data || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs || !Number.isFinite(now)
+    || data.start !== startMs / 1000 || data.end !== endMs / 1000
+    || ![3600, 86400].includes(data.bucket) || !Array.isArray(data.data)) return null;
+  const wallets = data.data.filter((item: any) => item?.currency === currency);
+  if (!wallets.length) return null;
+  const buckets = new Map<number, number>();
+  for (const wallet of wallets) {
+    if (!Array.isArray(wallet.series)) return null;
+    for (const series of wallet.series) {
+      if (!Array.isArray(series?.buckets)) return null;
+      for (const bucket of series.buckets) {
+        if (!bucket || typeof bucket.time !== 'number' || !Number.isFinite(bucket.time)
+          || !['string', 'number'].includes(typeof bucket.cost) || String(bucket.cost).trim() === '') return null;
+        const amount = Number(bucket.cost);
+        if (!Number.isFinite(amount) || amount < 0) return null;
+        const timeMs = bucket.time * 1000;
+        if (timeMs < startMs || timeMs >= endMs || timeMs > now) continue;
+        buckets.set(timeMs, (buckets.get(timeMs) ?? 0) + amount);
+      }
+    }
+  }
+  if (!buckets.size) return { points: [], bucketSeconds: data.bucket };
+  const points: CostCurvePoint[] = [{ tMs: startMs, cumulativeRmb: 0 }];
+  let total = 0;
+  for (const [timeMs, amount] of [...buckets].sort((a, b) => a[0] - b[0])) {
+    total += amount;
+    if (!Number.isFinite(total)) return null;
+    points.push({ tMs: Math.min(timeMs + data.bucket * 1000, endMs, now), cumulativeRmb: total });
+  }
+  const lastMs = points[points.length - 1].tMs;
+  const cutoff = Math.min(now, endMs);
+  if (lastMs < cutoff) points.push({ tMs: cutoff, cumulativeRmb: total });
+  if (cutoff < endMs) points.push({ tMs: endMs, cumulativeRmb: null });
+  return { points, bucketSeconds: data.bucket };
+}
+
+/** Website totals are cumulative; ignore trailing future gaps and unavailable responses. */
+export function formatDeepseekWebsiteTotal(
+  result: { status: string; points?: CostCurvePoint[] }, currencySymbol: string,
+): string | undefined {
+  if (result.status !== 'ready' || !result.points) return undefined;
+  for (let index = result.points.length - 1; index >= 0; index--) {
+    const value = result.points[index].cumulativeRmb;
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return fmtCurrency(value, currencySymbol);
+  }
+  return undefined;
 }

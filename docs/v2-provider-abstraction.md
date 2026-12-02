@@ -659,3 +659,11 @@ startWebLoginFlow 对应按钮和命令标题改为“校正 / Calibrate”。�
 按用户要求移除 0.6.46 的插件内金额选择和输入弹窗。Edit Setting 调用 workbench.action.openSettings2，参数 query 为 @id:aiStatusHub.deepseek.initialAmount,aiStatusHub.deepseek.baseCost。该命令强制图形设置编辑器，PreferencesService.openSettings 将目标设为 USER_LOCAL；不沿用工作区设置页，也不受默认 JSON 编辑器偏好影响。完整 ID 过滤同时显示两项已注册设置，编辑通过 VS Code 标准控件完成。不读取凭据、写入金额或请求网页，返回 false 避免误认为已完成校正。命令失败不退回插件内编辑器。
 
 命令行为核对：https://github.com/microsoft/vscode/blob/main/src/vs/workbench/contrib/preferences/browser/preferences.contribution.ts 以及 services/preferences/browser/preferencesService.ts；多个 ID 的逗号过滤由 settingsTreeModels.ts 的 parseQuery 解析。
+
+## DeepSeek 官网费用曲线查询（0.6.64）
+
+`DeepseekWebApi.fetchCostCurve()` 使用已存网站会话，独立 GET `https://platform.deepseek.com/api/v0/usage/by_api_key/cost?start=<秒>&end=<秒>&tz=28800` 查询所选 1D/7D；不把模型 API Key 发给平台，不改变余额轮询和账号金额手动校准。显式校验证书、拒绝重定向，15 秒超时覆盖响应及 JSON 读取；HTTP 401/403 和业务 40002/40003 识别为会话失效，其他异常返回无敏感信息的状态，不回显服务器正文。无网站凭据时不发请求。
+
+相同凭据、币种和范围的并发请求合并，成功/空数据缓存 60 秒，失败缓存 30 秒，最多保留 16 个结果且只存内存；缓存不进入公共 Store 或 WebView。`IAuthProvider.resolveWebToken()` 为可选接口，扩展将已初始化 SecretStorage 的 runtime.auth 传给 Dashboard，避免 registry 新建无凭据 Provider。页面切换时旧请求最多运行到自身超时，响应会被丢弃，不阻塞本地刷新。
+
+这是网站内部接口，非公开模型 API 稳定契约；当前未执行真实账号查询。端点、认证及结构依据：[CodexBar 接入代码](https://github.com/steipete/CodexBar/blob/main/Sources/CodexBarCore/Providers/DeepSeek/DeepSeekUsageFetcher.swift)、[前端分析记录](https://github.com/dboycht/ds-usage-export/blob/main/docs/api-notes.md)。账号匹配由用户确认，不能把全账号费用宣称为本机或单个模型 API Key 花费。

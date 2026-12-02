@@ -936,3 +936,17 @@ calc.ts 新增 deepseekCalendarWindows（UTC+8 整日边界）、formatDeepseekD
 官网导出与本机日志覆盖差异及逐日对比见 v2-dashboard-design.md 的“2026-11-19 至 2026-11-25 官网导出核对”。费用仍为本地估算，不能将官网日合计当作独立请求直接追加。
 
 0.6.57：formatDeepseekCurveTime 增加可选 dayEndMs。仅在非周曲线、时间等于指定日末且为 UTC+8 零点时返回 24:00:00；日初零点、未传日末或周曲线仍使用原有格式。统计边界和费用计算不变。
+
+## 0.6.62：费用曲线纵向网格
+
+`calc.ts` 新增纯函数 `buildCostCurveGridLines(startMs, endMs, windowKey, deepseek)`，输出时间戳与虚线标志。以窗口起点为第 0 条线：5h 步长 30 分钟，DeepSeek 1D 步长 1 小时，均按偶数实线、奇数虚线；7D 步长 24 小时且全部实线。无效、零长度或倒序范围返回空数组，不完整间隔不越界，最多生成 1000 条以防异常范围。函数无外部依赖，可序列化到 WebView，独立于 Chart.js 刻度自动省略及累计费用数据。
+
+0.6.63：`formatDeepseekCurveTime()` 增加可选 `compact` 参数（默认 false），仅用于横轴紧凑标签：1D 返回 UTC+8 小时数字，显式指定的日末为 `24`；7D 返回 `M.D` 日期。原有调用和悬停提示继续输出完整时间。横轴刻度复用 `buildCostCurveGridLines()` 中的实线位置，标签与网格保持对齐。
+
+## 0.6.64：官网费用桶解析
+
+`parseDeepseekCostCurve()` 检查网站 cost 响应的 code、biz_code、起止范围、3600/86400 秒 bucket、币种及费用有效性；按所选币种汇总全部模型和 API Key，同一桶费用相加后按时间排序，以桶末端生成累计点，当前桶截到 now，未来端点保持 null。零值保留；空桶返回空点集，缺少币种或畸形数据返回 null，不伪造零费用。官网数据独立于本地 entries，不注入本地 Token、费用聚合和去重集合；纯函数无磁盘 IO 或模型调用。
+
+0.6.65：`formatDeepseekWebsiteTotal()` 仅在官网响应 ready 时，逆序取最后一个有限且非负的累计金额，调用 fmtCurrency 使用当前币种输出两位小数。未来 null 和非法值跳过，合法零值输出 0.00，无数据或失败返回 undefined。累计点不能相加。该函数用于 CURRENT USAGE 斜线后的官网金额，所有金额格式仍封装在 calc.ts。
+
+0.6.67：`formatCostCurveTitle()` 增加可选 compact（默认 false）。默认格式保持标题＋括号金额；compact 为 true 时输出“标题 金额”，空标题输出纯金额，用于 DeepSeek 标题的本地/官网独立节点。继续取最后有效累计点、跳过未来 null 并保留零值，函数独立无依赖，可序列化到 WebView。

@@ -199,3 +199,13 @@ kimi/auth.ts、kimi/api.ts、kimi/membershipApi.ts、kimi/index.ts 对应 v2-pro
 ## DeepSeek 自然日统计（0.6.56）
 
 calc.ts、localUsageService.ts 对应本地估算设计；scheduler.ts 对应 Phase 2；historyService.ts 对应 Phase 3；dashboard.ts 对应 Dashboard；i18n.ts 对应编码规范。新增 test/deepseekCalendar.test.ts 对应 v2-test-design.md#deepseek-calendar。官网逐日核对与统计范围说明保存在 v2-dashboard-design.md，详细分类数据为 docs/deepseek-usage-comparison.csv。原始使用记录目录与 ZIP 通过 .vscodeignore 排除打包。
+
+## DeepSeek 官网红线（0.6.64）
+
+| 文件 | 设计文档 | 说明 |
+|---|---|---|
+| `test/deepseekCostCurve.test.ts` | `v2-test-design.md#deepseek-official-cost-curve` | 官网费用、缓存、超时和独立加载回归 |
+
+calc.ts 对应本地估算；deepseek/webApi.ts、base/types.ts 对应 Provider；dashboard.ts 对应 Dashboard；extension.ts、types.ts 对应 Phase 2；i18n.ts 对应编码规范；dashboard.test.ts 对应测试设计。官网费用不写入本地用量，不新增磁盘访问。
+
+0.6.65 新增 `test/deepseekCurrentCost.test.ts` → `v2-test-design.md#deepseek-current-website-cost`，覆盖顶部本地/官网金额、独立加载和跨日隔离。calc.ts、dashboard.ts、types.ts、i18n.ts 分别同步本地估算、Dashboard、Phase 2 和编码规范。
