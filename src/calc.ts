@@ -901,6 +901,30 @@ export function isDeepseekPeak(timestamp: number, offPeakDates: readonly string[
   return !offPeakDates.includes(date) && !holidays.some(([start, end]) => date >= start && date <= end);
 }
 
+/** Build chart backgrounds by billing period for 1D and by calendar day for 7D. */
+export function buildDeepseekPricingBands(
+  window: '5h' | '7d', startMs: number, endMs: number, offPeakDates: readonly string[] = [],
+) {
+  const { dayStart, dayEnd } = deepseekCalendarWindows(startMs);
+  const dayMs = dayEnd - dayStart;
+  const weekly = window === '7d';
+  if (startMs !== dayStart || endMs !== dayStart + (weekly ? 7 : 1) * dayMs) return [];
+  const hourMs = 3600_000;
+  const stepMs = weekly ? dayMs : hourMs;
+  const bands: Array<{ startMs: number; endMs: number; peak: boolean }> = [];
+  for (let start = startMs; start < endMs; start += stepMs) {
+    const end = start + stepMs;
+    let peak = false;
+    for (let hourStart = start; hourStart < end && !peak; hourStart += hourMs) {
+      peak = isDeepseekPeak(hourStart, offPeakDates);
+    }
+    const previous = bands[bands.length - 1];
+    if (!weekly && previous?.peak === peak) previous.endMs = end;
+    else bands.push({ startMs: start, endMs: end, peak });
+  }
+  return bands;
+}
+
 /** Read real account balances; no request allowance or rate window is inferred. */
 export function parseDeepseekBalance(value: unknown, preferredCurrency = 'CNY'): QuotaData | null {
   if (!value || typeof value !== 'object') return null;

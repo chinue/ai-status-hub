@@ -9,7 +9,7 @@ import { IAuthProvider } from '../providers/base/types';
 import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
+import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { HistoryService } from '../services/historyService';
 import {
@@ -463,11 +463,14 @@ export class DashboardPanel {
   }
 
   private sendCostCurve(window: '5h' | '7d', startMs: number, endMs: number): void {
-    const entries = this.store.getState().usageEntries ?? [];
+    const state = this.store.getState();
+    const deepseek = state.activeProvider === 'deepseek';
     try {
-      const points = this.historyService.buildCostCurve(entries, window, startMs, endMs);
-      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points });
-      if (this.store.getState().activeProvider === 'deepseek') void this.sendOfficialCostCurve(window, startMs, endMs);
+      const points = this.historyService.buildCostCurve(state.usageEntries ?? [], window, startMs, endMs);
+      const pricingBands = deepseek
+        ? buildDeepseekPricingBands(window, startMs, endMs, ConfigService.getInstance().deepseekOffPeakDates) : undefined;
+      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands });
+      if (deepseek) void this.sendOfficialCostCurve(window, startMs, endMs);
     } catch (err) {
       console.error('costCurve error', err);
     }
@@ -2315,7 +2318,7 @@ export class DashboardPanel {
       chart.update('none');
     }
 
-    function renderCostCurveChart(windowKey, points) {
+    function renderCostCurveChart(windowKey, points, pricingBands = []) {
       updateCostCurveTitle(windowKey, points);
       if (points && points.length) costCurveRanges[windowKey] = Number(points[0].tMs) + ':' + Number(points[points.length - 1].tMs);
       const canvas = document.getElementById(windowKey === '5h' ? 'costcurve-5h' : 'costcurve-7d');
@@ -2338,6 +2341,7 @@ export class DashboardPanel {
 
       const chartRef = windowKey === '5h' ? costCurveChart5h : costCurveChart7d;
       const lineColor = !${activeProvider === 'deepseek'} && windowKey === '7d' ? '#7c4dff' : '#00c853';
+      const showPricingBands = ${activeProvider === 'deepseek'};
       if (chartRef) {
         if (${activeProvider === 'deepseek'} && (chartRef.options.scales.x.min !== xMin || chartRef.options.scales.x.max !== xMax)) {
           chartRef.data.datasets = chartRef.data.datasets.slice(0, 1);
@@ -2347,6 +2351,7 @@ export class DashboardPanel {
         setCanvasHalfHeight(canvas, chartRef);
         chartRef.data.datasets[0].data = series;
         chartRef.data.datasets[0].borderColor = lineColor;
+        if (showPricingBands) chartRef.options.plugins.costCurvePricingBands.bands = pricingBands;
         if (xMin != null && xMax != null) {
           chartRef.options.scales.x.min = xMin;
           chartRef.options.scales.x.max = xMax;
@@ -2359,6 +2364,7 @@ export class DashboardPanel {
       const fg = style.getPropertyValue('--vscode-editor-foreground').trim() || '#cccccc';
       const tooltipMono = style.getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
       const tension = windowKey === '7d' ? 0.35 : 0.05;
+      const peakColor = windowKey === '7d' ? 'rgba(255, 202, 40, 0.05)' : 'rgba(244, 67, 54, 0.05)';
       // Setting canvas.height clears its bitmap, even if the value is unchanged.
       // Size once at creation; use Chart.js resize for later ratio changes.
       const aspectRatio = setCanvasHalfHeight(canvas);
@@ -2384,7 +2390,25 @@ export class DashboardPanel {
             }
             ctx.restore();
           },
-        }],
+        }, ...(showPricingBands ? [{
+          id: 'costCurvePricingBands',
+          beforeDraw(chart, _args, options) {
+            const x = chart.scales.x;
+            const area = chart.chartArea;
+            if (!x || !area) return;
+            const ctx = chart.ctx;
+            ctx.save();
+            for (const band of options.bands) {
+              const start = Math.max(x.min, band.startMs);
+              const end = Math.min(x.max, band.endMs);
+              if (start >= end) continue;
+              const left = x.getPixelForValue(start);
+              ctx.fillStyle = band.peak ? peakColor : 'rgba(0, 200, 83, 0.05)';
+              ctx.fillRect(left, area.top, x.getPixelForValue(end) - left, area.bottom - area.top);
+            }
+            ctx.restore();
+          },
+        }] : [])],
         data: {
           datasets: [{
             type: 'line',
@@ -2403,6 +2427,7 @@ export class DashboardPanel {
           responsive: true, animation: false,
           interaction: { mode: 'nearest', intersect: false },
           plugins: {
+            costCurvePricingBands: showPricingBands ? { bands: pricingBands } : false,
             legend: { display: ${activeProvider === 'deepseek'}, labels: { color: fg, boxWidth: 18, font: { size: 10 } } },
             tooltip: {
               titleFont: { family: tooltipMono, size: 12 },
@@ -2557,7 +2582,7 @@ export class DashboardPanel {
             if (String(msg.startMs) !== String(selected7d || '')) return;
           }
           cancelCostCurvePending(msg.window);
-          renderCostCurveChart(msg.window, msg.points);
+          renderCostCurveChart(msg.window, msg.points, msg.pricingBands);
         }
       }
     });

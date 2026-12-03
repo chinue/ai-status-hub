@@ -7,6 +7,8 @@ import { AppState, QuotaData } from '../src/types';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
 import { Script } from 'vm';
+import { ConfigService } from '../src/config';
+import { HistoryService } from '../src/services/historyService';
 
 describe('Dashboard Current Usage', () => {
   it('uses rolling GLM local history without shifting official quota reset times', () => {
@@ -303,6 +305,86 @@ describe('Dashboard chart refresh', () => {
     `).runInNewContext(sandbox);
     return { api: sandbox.api, heights, charts, titles, titleWrites, setHeightRatio: (ratio: number) => { sandbox.chartHeightRatio = ratio; } };
   }
+
+  function createDeepseekPricingChart() {
+    const { api, charts } = createCharts('deepseek');
+    const postMessage = sinon.spy();
+    const panel = {
+      store: { getState: () => ({ ...defaultState(), activeProvider: 'deepseek' }) },
+      historyService: new HistoryService(),
+      panel: { webview: { postMessage } },
+      sendOfficialCostCurve: sinon.stub().resolves(),
+    };
+    function drawBands(windowKey: '5h' | '7d', date: string) {
+      const start = Date.parse(date + 'T00:00:00+08:00');
+      const stepMs = (windowKey === '5h' ? 1 : 24) * 3600000;
+      const end = start + (windowKey === '5h' ? 24 : 7) * stepMs;
+      (DashboardPanel.prototype as any).sendCostCurve.call(panel, windowKey, start, end);
+      const { points, pricingBands } = postMessage.lastCall.args[0];
+      api.renderCostCurveChart(windowKey, points, pricingBands);
+      const [chart] = charts;
+      const fills: Array<[string, number, number]> = [];
+      const ctx = {
+        save: sinon.spy(), restore: sinon.spy(), fillStyle: '',
+        fillRect(left: number, top: number, width: number, height: number) {
+          expect(top).to.equal(10);
+          expect(height).to.equal(160);
+          fills.push([this.fillStyle, left, width]);
+        },
+      };
+      chart.ctx = ctx;
+      chart.chartArea = { top: 10, bottom: 170 };
+      chart.scales = { x: { min: start, max: end, getPixelForValue: (ms: number) => (ms - start) / stepMs } };
+      const plugin = chart.plugins.find((item: any) => item.id === 'costCurvePricingBands');
+      expect(plugin).to.exist;
+      plugin.beforeDraw(chart, {}, chart.options.plugins.costCurvePricingBands);
+      expect(ctx.save.calledOnce && ctx.restore.calledOnce).to.equal(true);
+      return fills;
+    }
+    return { drawBands, charts };
+  }
+
+  it('shades the selected DeepSeek day at 5% opacity even without usage', () => {
+    const { drawBands, charts } = createDeepseekPricingChart();
+    const dates = sinon.stub(ConfigService.getInstance(), 'deepseekOffPeakDates').get(() => ['2026-12-02']);
+    const offPeak = 'rgba(0, 200, 83, 0.05)';
+    const peak = 'rgba(244, 67, 54, 0.05)';
+    try {
+      for (const [date, expected] of [
+        ['2026-12-01', [[offPeak, 0, 9], [peak, 9, 3], [offPeak, 12, 2], [peak, 14, 4], [offPeak, 18, 6]]],
+        ['2026-12-02', [[offPeak, 0, 24]]],
+        ['2026-10-01', [[offPeak, 0, 24]]],
+        ['2026-12-05', [[offPeak, 0, 24]]],
+      ] as const) {
+        expect(drawBands('5h', date)).to.deep.equal(expected);
+      }
+      expect(charts).to.have.length(1);
+    } finally { dates.restore(); }
+  });
+
+  it('shades each DeepSeek 7D date green or yellow at 5% opacity', () => {
+    const { drawBands, charts } = createDeepseekPricingChart();
+    const dates = sinon.stub(ConfigService.getInstance(), 'deepseekOffPeakDates').get(() => ['2026-09-29']);
+    const offPeak = 'rgba(0, 200, 83, 0.05)';
+    const peak = 'rgba(255, 202, 40, 0.05)';
+    try {
+      for (const [start, colors] of [
+        ['2026-09-28', [peak, offPeak, peak, offPeak, offPeak, offPeak, offPeak]],
+        ['2026-10-05', [offPeak, offPeak, offPeak, peak, peak, offPeak, offPeak]],
+      ] as const) {
+        expect(drawBands('7d', start)).to.deep.equal(colors.map((color, day) => [color, day, 1]));
+      }
+      expect(charts).to.have.length(1);
+    } finally { dates.restore(); }
+  });
+
+  it('keeps pricing backgrounds out of other providers', () => {
+    for (const windowKey of ['5h', '7d']) {
+      const { api, charts } = createCharts('codex');
+      api.renderCostCurveChart(windowKey, []);
+      expect(charts[0].plugins.some((item: any) => item.id === 'costCurvePricingBands')).to.equal(false);
+    }
+  });
 
   for (const [provider, windowKey, hours, stepHours] of [
     ['codex', '5h', 5, 0.5], ['codex', '7d', 168, 24],

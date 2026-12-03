@@ -941,6 +941,8 @@ calc.ts 新增 deepseekCalendarWindows（UTC+8 整日边界）、formatDeepseekD
 
 `calc.ts` 新增纯函数 `buildCostCurveGridLines(startMs, endMs, windowKey, deepseek)`，输出时间戳与虚线标志。以窗口起点为第 0 条线：5h 步长 30 分钟，DeepSeek 1D 步长 1 小时，均按偶数实线、奇数虚线；7D 步长 24 小时且全部实线。无效、零长度或倒序范围返回空数组，不完整间隔不越界，最多生成 1000 条以防异常范围。函数无外部依赖，可序列化到 WebView，独立于 Chart.js 刻度自动省略及累计费用数据。
 
+`buildDeepseekPricingBands` 校验所选窗口由一个或七个完整的 UTC+8 自然日组成，复用计价函数 `isDeepseekPeak`，输出带峰谷标记的起止时间。1D 合并连续同费率小时，全天空闲日只需一个区间。7D 为每个自然日输出一个区间，只要有一个高峰小时便标记整日。仪表盘通过本地曲线消息传递区间。
+
 0.6.63：`formatDeepseekCurveTime()` 增加可选 `compact` 参数（默认 false），仅用于横轴紧凑标签：1D 返回 UTC+8 小时数字，显式指定的日末为 `24`；7D 返回 `M.D` 日期。原有调用和悬停提示继续输出完整时间。横轴刻度复用 `buildCostCurveGridLines()` 中的实线位置，标签与网格保持对齐。
 
 ## 0.6.64：官网费用桶解析
