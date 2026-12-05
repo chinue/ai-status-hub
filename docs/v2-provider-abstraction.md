@@ -669,3 +669,5 @@ startWebLoginFlow 对应按钮和命令标题改为“校正 / Calibrate”。�
 这是网站内部接口，非公开模型 API 稳定契约；当前未执行真实账号查询。端点、认证及结构依据：[CodexBar 接入代码](https://github.com/steipete/CodexBar/blob/main/Sources/CodexBarCore/Providers/DeepSeek/DeepSeekUsageFetcher.swift)、[前端分析记录](https://github.com/dboycht/ds-usage-export/blob/main/docs/api-notes.md)。账号匹配由用户确认，不能把全账号费用宣称为本机或单个模型 API Key 花费。
 
 0.6.76：新增 DeepseekWebApi.getInstance，供状态栏今日费用与 Dashboard 费用曲线共享同一缓存和在途请求；缓存键仍含网站凭据、币种、日期范围。鉴权/超时/TLS/失败降级策略不变，不额外查询 amount 接口。状态栏新增查询仅在已有会话、未暂停且实例活动时进行，原余额及账号总额手动校正接口不变。
+
+0.6.81：`invalidateCostCache()` 清除已完成的官网费用结果。手动刷新后，同一范围的进行中请求继续合并，完成结果按常规期限缓存。CCS 写入 Claude 日志的 `ccs-claude-deepseek--deepseek-flash` 依据内层模型名归属和计价，原始模型名保存在用量记录中。火山命名空间和 Economy 型号继续归火山，用户显式覆盖优先。

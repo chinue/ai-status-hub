@@ -83,6 +83,35 @@ describe('DeepSeek official', () => {
     expect(calc.resolveClaudeLogProvider('deepseek-flash', 's', { s: 'volcengine' }, {})).to.equal('volcengine');
     expect(calc.resolveClaudeLogProvider('deepseek-flash', null, {}, { 'deepseek-flash': 'volcengine' })).to.equal('volcengine');
   });
+  it('routes and prices the DeepSeek model name emitted by CCS', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'deepseek-ccs-'));
+    const clock = sinon.useFakeTimers({ now: Date.parse('2026-12-05T13:20:00Z'), toFake: ['Date'] });
+    const flash = 'ccs-claude-deepseek--deepseek-flash';
+    const economy = 'ccs-claude-deepseek--deepseek-v4.1-flash-economy';
+    const foreign = 'ccs-claude-other--deepseek-flash';
+    try {
+      const rows = [flash, economy, foreign].map((model, id) => ({ type: 'assistant',
+        timestamp: new Date(Date.now() - 60000).toISOString(), sessionId: 'mixed',
+        message: { id: String(id), model, usage: { input_tokens: 200, output_tokens: 100, cache_read_input_tokens: 1000 } } }));
+      fs.writeFileSync(path.join(root, 'usage.jsonl'), [...rows, rows[0]].map(row => JSON.stringify(row)).join('\n'));
+      for (const [id, messageId] of [['deepseek', '0'], ['volcengine', '1'], ['claude', '2']] as const) {
+        const parser = new ClaudeLocalParser(id, root);
+        expect((await parser.scanSessions()).map(entry => entry.messageId)).to.deep.equal([messageId]);
+      }
+      expect(calc.resolveClaudeLogProvider(flash, 's', { s: 'claude' }, {})).to.equal('claude');
+      expect(calc.resolveClaudeLogProvider(flash, null, {}, { [flash]: 'volcengine' })).to.equal('volcengine');
+      const provider = getProvider('deepseek')!;
+      provider.localUsage = new ClaudeLocalParser('deepseek', root);
+      const local = new LocalUsageService([]);
+      local.setProvider(provider);
+      const usage = await local.getLocalUsage();
+      expect(usage.requestsToday).to.equal(1);
+      expect(usage.costToday).to.be.closeTo(0.00062, 1e-10);
+      const { dayStart, dayEnd } = calc.deepseekCalendarWindows();
+      const points = HistoryService.getInstance().buildCostCurve(usage.entries, '5h', dayStart, dayEnd);
+      expect(points.find(point => point.sample)?.cumulativeRmb).to.be.closeTo(0.00062, 1e-10);
+    } finally { clock.restore(); fs.rmSync(root, { recursive: true, force: true }); }
+  });
   it('parses balance with its actual currency without inventing quota windows', () => {
     expect(parse(balance())).to.include({ has5hLimit: false, has7dLimit: false });
     expect(parse(balance()).balance).to.deep.equal({ currency: 'CNY', total: 110, granted: 10, toppedUp: 100, isAvailable: true });

@@ -80,6 +80,14 @@ export class DashboardPanel {
     });
   }
 
+  static refreshDeepseekWebsiteCosts(store: Store): void {
+    const state = store.getState();
+    if (state.activeProvider !== 'deepseek' || state.ui.isPaused) return;
+    DeepseekWebApi.getInstance().invalidateCostCache();
+    const dashboard = DashboardPanel.instance;
+    if (dashboard?.store === store) dashboard.sendUpdate(state);
+  }
+
   static createOrShow(store: Store, webAuth?: IAuthProvider): void {
     if (DashboardPanel.instance) {
       if (DashboardPanel.instance.store !== store) DashboardPanel.instance.bindStore(store, webAuth);

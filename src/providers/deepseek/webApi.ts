@@ -15,6 +15,10 @@ export class DeepseekWebApi {
   private readonly costCache = new Map<string, { expiresAt: number; result: DeepseekCostCurveResult }>();
   private readonly costPending = new Map<string, Promise<DeepseekCostCurveResult>>();
 
+  invalidateCostCache(): void {
+    this.costCache.clear();
+  }
+
   /** Independent of balance polling: cache and coalesce only this website request. */
   async fetchCostCurve(token: string, currency: 'CNY' | 'USD', startMs: number, endMs: number): Promise<DeepseekCostCurveResult> {
     if (!token) return { status: 'missing' };

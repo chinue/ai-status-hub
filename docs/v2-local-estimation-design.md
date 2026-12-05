@@ -865,6 +865,8 @@ ClaudeLogProviderId 增加 deepseek；先识别显式 Ark 命名空间及 Econom
 
 calc.ts 新增 parseDeepseekBalance（严格校验响应币种、数值及布尔可用状态，真实零/负余额有效，优先显示配置币种，无该币种则显示实际可用币种），formatAccountBalance（统一双语余额/赠送/充值文本），isDeepseekPeak（UTC+8 时段及假期排除）。余额不用于本地额度校准、分母或虚构请求总数。
 
+0.6.81：现场 Claude 日志记录了带 Token 用量的 `ccs-claude-deepseek--deepseek-flash`。归属和 DeepSeek 定价共用前缀解析，按内层模型名匹配，保留原始日志和用量条目的模型名。扫描历史日志时同样应用该规则，补入漏算的本地费用曲线。
+
 ## 0.6.37：有界 JSONL 流式读取
 
 现场扩展宿主三次崩溃的 minidump 异常码为 Chromium OUT_OF_MEMORY（0xe0000008）；本机 Claude 日志合计约 1.6 GiB，最大文件约 396 MiB。旧实现 readFile 全文后 split，多个供应商并行扫描时会同时保留大文本和数组，存在明显内存峰值风险。不能仅凭转储将所有其他扩展因素排除。

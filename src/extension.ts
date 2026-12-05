@@ -123,7 +123,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.commands.registerCommand('aiStatusHub.showDashboard', showDashboard),
     vscode.commands.registerCommand('aiStatusHub.syncStatusBars', () => enqueue(reconcile)),
-    vscode.commands.registerCommand('aiStatusHub.refresh', (id?: unknown) => withRuntime(id, runtime => runtime.scheduler.force())),
+    vscode.commands.registerCommand('aiStatusHub.refresh', (id?: unknown) => withRuntime(id, runtime => {
+      runtime.scheduler.force();
+      DashboardPanel.refreshDeepseekWebsiteCosts(runtime.store);
+    })),
     vscode.commands.registerCommand('aiStatusHub.deepseekConnectWeb', async () => {
       let auth: DeepseekAuthProvider | undefined;
       await withRuntime('deepseek', runtime => { auth = runtime.provider.auth as DeepseekAuthProvider; });

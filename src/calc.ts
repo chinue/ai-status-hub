@@ -171,13 +171,17 @@ export function parseCustomPricing(value: string): TokenPricing | null {
   };
 }
 
+function unwrapDeepseekCcsModel(model: string): string {
+  return model.replace(/^ccs-claude-deepseek--(?=deepseek[-_.])/, '');
+}
+
 /** 将模型名映射为定价配置键（须与 package.json 中 pricing.*.models.<key> 完全一致，区分大小写）。
  *  示例：pricingModelKey('claude-opus-5-5') → 'claudeOpus5_5'；pricingModelKey('gpt-6-sol') → 'gpt6Sol'
  */
 export function pricingModelKey(modelName: string, providerId?: string): string {
   const m = modelName.trim().toLowerCase().replace(/\[1m\]$/, '');
   if (providerId === 'deepseek') {
-    const name = m.split('/').pop()!;
+    const name = unwrapDeepseekCcsModel(m.split('/').pop()!);
     if (/^deepseek-(?:flash|v4-flash(?:-vision-exp)?|v4[._-]1[._-]flash)(?:-\d{4,8})?$/.test(name)) return 'deepseekFlash';
     if (/^deepseek-v4-pro(?:-\d{4,8})?$/.test(name)) return 'deepseekPro';
     return 'deepseekUnknown';
@@ -848,8 +852,9 @@ export function claudeLogProvider(model: unknown): ClaudeLogProviderId {
   if (typeof model !== 'string') return 'claude';
   const parts = model.trim().toLowerCase().split('/');
   if (parts.some(part => /^(volcengine|ark|volcengine-coding-plan|volcengine-agent-plan)$/.test(part))) return 'volcengine';
-  if (/^deepseek[._-]v4[._-]1[._-]flash[._-]economy(?:$|[-_])/.test(parts[parts.length - 1])) return 'volcengine';
-  if (parts.includes('deepseek') || /^deepseek(?:[-_.]|$)/.test(parts[parts.length - 1])) return 'deepseek';
+  const modelName = unwrapDeepseekCcsModel(parts[parts.length - 1]);
+  if (/^deepseek[._-]v4[._-]1[._-]flash[._-]economy(?:$|[-_])/.test(modelName)) return 'volcengine';
+  if (parts.includes('deepseek') || /^deepseek(?:[-_.]|$)/.test(modelName)) return 'deepseek';
   if (parts.some(part => /^(kimi|moonshot)(?:[-_.]|$)/.test(part) || part === 'moonshotai')) return 'kimi';
   if (/^k3[._-]1[._-]pro(?:$|[-_.\[])/.test(parts[parts.length - 1])) return 'kimi';
   if (/^glm(?:[-_.]|$)/.test(parts[parts.length - 1])) return 'glm';

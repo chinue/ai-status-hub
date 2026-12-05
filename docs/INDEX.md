@@ -211,3 +211,5 @@ calc.ts 对应本地估算；deepseek/webApi.ts、base/types.ts 对应 Provider�
 0.6.65 新增 `test/deepseekCurrentCost.test.ts` → `v2-test-design.md#deepseek-current-website-cost`，覆盖顶部本地/官网金额、独立加载和跨日隔离。calc.ts、dashboard.ts、types.ts、i18n.ts 分别同步本地估算、Dashboard、Phase 2 和编码规范。
 
 0.6.75 新增 `test/deepseekTooltip.test.ts` → `v2-test-design.md#deepseek-compact-tooltip`。statusBar.ts 对应 Phase 2，calc.ts 对应本地估算，i18n.ts 对应编码规范；专用悬停仅读内存状态，不新增磁盘/网络入口。
+
+0.6.81 手动刷新涉及 extension.ts、dashboard.ts、deepseek/webApi.ts，分别同步 Phase 2、Dashboard 和 Provider 设计。CCS 模型归属和计价涉及 calc.ts，同步本地估算与 Provider 设计。回归位于 `deepseekCurrentCost.test.ts` 和 `deepseek.test.ts`。

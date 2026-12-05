@@ -41,6 +41,49 @@ describe('DeepSeek current website costs', () => {
       expect(post.lastCall.args[0]).to.include({ type: 'officialCurrentCost', window: '7d', status: 'auth' });
     } finally { panel.dispose(); }
   });
+  it('refreshes cached daily and weekly website results immediately and shares requests already in flight', async () => {
+    const store = new Store();
+    store.dispatch({ type: 'SET_PROVIDER', payload: 'deepseek' });
+    const token = 'manual-refresh-fixture';
+    const auth = { resolveToken: async () => 'api', resolveWebToken: async () => token, invalidate() {} };
+    DashboardPanel.createOrShow(store, auth);
+    const panel = (DashboardPanel as any).instance;
+    panel.panel.visible = true;
+    const post = sinon.spy(panel.panel.webview, 'postMessage');
+    const api = DeepseekWebApi.getInstance();
+    const windows = calc.deepseekCalendarWindows();
+    const read = sinon.stub(api as any, 'readCostCurve');
+    const initialWeek = { status: 'ready', points: [{ tMs: windows.weekStart, cumulativeRmb: 4 }] };
+    const pending = new Map<number, (result: any) => void>();
+    read.onFirstCall().resolves({ status: 'empty' });
+    read.onSecondCall().resolves(initialWeek);
+    read.callsFake((_: string, _currency: string, startMs: number) => new Promise(resolve => pending.set(startMs, resolve)));
+    try {
+      await api.fetchCostCurve(token, 'CNY', windows.dayStart, windows.dayEnd);
+      await api.fetchCostCurve(token, 'CNY', windows.weekStart, windows.weekEnd);
+      panel.sendUpdate(store.getState());
+      await new Promise(resolve => setImmediate(resolve));
+      expect(read.callCount).to.equal(2);
+
+      DashboardPanel.refreshDeepseekWebsiteCosts(store);
+      await new Promise(resolve => setImmediate(resolve));
+      expect([...pending.keys()]).to.deep.equal([windows.dayStart, windows.weekStart]);
+      DashboardPanel.refreshDeepseekWebsiteCosts(store);
+      panel.sendCostCurve('5h', windows.dayStart, windows.dayEnd);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(read.callCount).to.equal(4);
+
+      pending.get(windows.dayStart)!({ status: 'ready', points: [{ tMs: windows.dayStart, cumulativeRmb: 1 }] });
+      pending.get(windows.weekStart)!({ status: 'ready', points: [{ tMs: windows.weekStart, cumulativeRmb: 5 }] });
+      await new Promise(resolve => setImmediate(resolve));
+      const results = post.getCalls().map(call => call.args[0]).filter(message => message.status === 'ready');
+      expect(results).to.deep.include({ type: 'officialCurrentCost', window: '5h',
+        startMs: windows.dayStart, endMs: windows.dayEnd, status: 'ready', text: '¥1.00' });
+      expect(results).to.deep.include({ type: 'officialCurrentCost', window: '7d',
+        startMs: windows.weekStart, endMs: windows.weekEnd, status: 'ready', text: '¥5.00' });
+      expect(results.some(message => message.type === 'officialCostCurve' && message.points[0].cumulativeRmb === 1)).to.equal(true);
+    } finally { panel.dispose(); }
+  });
   it('rejects a response for the previous natural day if midnight passes while fetching', async () => {
     const clock = sinon.useFakeTimers(Date.parse('2026-12-02T23:59:59+08:00'));
     const store = new Store(); store.dispatch({ type: 'SET_PROVIDER', payload: 'deepseek' });
