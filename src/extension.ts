@@ -126,6 +126,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('aiStatusHub.refresh', (id?: unknown) => withRuntime(id, runtime => {
       runtime.scheduler.force();
       DashboardPanel.refreshDeepseekWebsiteCosts(runtime.store);
+      DashboardPanel.refreshAutoDLWebsite(runtime.store);
     })),
     vscode.commands.registerCommand('aiStatusHub.deepseekConnectWeb', async () => {
       let auth: DeepseekAuthProvider | undefined;
@@ -150,7 +151,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           if (await runtime.provider.auth.startLoginFlow()) {
             await enqueue(async () => {
               runtime.provider.auth.invalidate();
-              runtime.local.invalidate();
+              if (runtime.provider.id === 'autodl') {
+                DashboardPanel.clearAutoDLWebsite(runtime.store);
+                runtime.statusBar?.clearAutoDLWebsite();
+              } else runtime.local.invalidate();
               runtime.store.dispatch({ type: 'AUTH_STATUS', payload: 'authenticated' });
               runtime.scheduler.force();
             });
@@ -176,6 +180,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await deleteOAuth(context.secrets);
       }
       runtime.provider.auth.invalidate();
+      if (runtime.provider.id === 'autodl') {
+        DashboardPanel.clearAutoDLWebsite(runtime.store);
+        runtime.statusBar?.clearAutoDLWebsite();
+        runtime.store.dispatch({ type: 'AUTH_STATUS', payload: 'missing' });
+        return;
+      }
       runtime.local.invalidate();
       runtime.store.dispatch({ type: 'SIGN_OUT' });
     })),

@@ -2,7 +2,7 @@
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 
 import { UsageEntry } from '../types';
-import { deepseekCalendarWindows, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage } from '../calc';
+import { deepseekCalendarWindows, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, usesDailyCostWindows } from '../calc';
 import * as fs from 'fs/promises';
 import { createReadStream, watch, FSWatcher } from 'fs';
 import { createHash } from 'crypto';
@@ -123,6 +123,13 @@ export class LocalUsageService {
   }
 
   /** Verify the old prefix and boundary before resuming an append-only log. */
+  static async jsonlFileStat(file: string): Promise<import('fs').Stats | null | undefined> {
+    try { return await fs.stat(file); }
+    catch (err) {
+      return ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '') ? null : undefined;
+    }
+  }
+
   static async jsonlCheckpoint(file: string, size: number): Promise<string | null> {
     let handle: fs.FileHandle | undefined;
     try {
@@ -397,7 +404,8 @@ export class LocalUsageService {
       });
       if (this.sharedCache) {
         const cfg = ConfigService.getInstance();
-        const key = JSON.stringify(['local-usage-v1', this.provider.id, this.clineRoots, opts?.dataRetentionDays ?? 365,
+        const version = this.provider.id === 'autodl' ? 'local-usage-v4' : 'local-usage-v3';
+        const key = JSON.stringify([version, this.provider.id, this.clineRoots, opts?.dataRetentionDays ?? 365,
           cfg.claudeLogSessionProviders, cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
         this.sharedUsage = await this.sharedCache.collectLocalUsage(key, collect,
           force || fresh ? 0 : cfg.shortRefreshIntervalSeconds * 1000);
@@ -413,7 +421,7 @@ export class LocalUsageService {
     const now = Date.now();
     const retentionDays = opts?.dataRetentionDays ?? 365;
     const retentionStart = now - retentionDays * 24 * 3600 * 1000;
-    const calendar = this.provider.id === 'deepseek' ? deepseekCalendarWindows(now) : undefined;
+    const calendar = usesDailyCostWindows(this.provider.id) ? deepseekCalendarWindows(now) : undefined;
     const todayStart = calendar?.dayStart ?? new Date().setHours(0, 0, 0, 0);
     const day24hAgo = now - 24 * 3600 * 1000;
     // GLM credits recover per request after five hours, not as a fixed reset bucket.
@@ -446,8 +454,8 @@ export class LocalUsageService {
       let usageEntry = this.pricedEntries.get(entry);
       if (!usageEntry) {
         const model = entry.model ?? this.provider.pricing.defaultModelName;
-        // DeepSeek has per-date exceptions; both DeepSeek and Ark have peak/off-peak rates.
-        const timeKey = this.provider.id === 'deepseek' ? `${Math.floor((entry.timestamp + 8 * 3600000) / 86400000)}:${isVolcenginePeak(entry.timestamp)}`
+        // DeepSeek and AutoDL use per-date exceptions to their peak rates.
+        const timeKey = calendar ? `${Math.floor((entry.timestamp + 8 * 3600000) / 86400000)}:${isVolcenginePeak(entry.timestamp)}`
           : this.provider.id === 'volcengine' ? String(isVolcenginePeak(entry.timestamp)) : '';
         const priceKey = `${model}:${timeKey}`;
         let pricing = prices.get(priceKey);

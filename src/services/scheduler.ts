@@ -11,6 +11,7 @@ import { log } from '../utils';
 import { DataSource, QuotaData, WindowAnchorData, WindowAnchorSource } from '../types';
 import {
   deepseekCalendarWindows,
+  usesDailyCostWindows,
   codexRateLimitsToQuota,
   createLinearEstimator,
   ILinearEstimator,
@@ -54,7 +55,7 @@ export class Scheduler {
     updatedAt: number,
     source: WindowAnchorSource,
   ): WindowAnchorData {
-    if (providerId === 'deepseek') {
+    if (usesDailyCostWindows(providerId)) {
       const w = deepseekCalendarWindows(updatedAt);
       return { providerId, window5hStartMs: w.dayStart, window5hResetAtMs: w.dayEnd,
         window7dStartMs: w.weekStart, window7dResetAtMs: w.weekEnd, updatedAt, source };
@@ -77,7 +78,7 @@ export class Scheduler {
   private stateWindowAnchors(now: number): WindowAnchorData {
     const state = this.store.getState();
     const providerId = this.currentProviderId();
-    if (providerId === 'deepseek') {
+    if (usesDailyCostWindows(providerId)) {
       const w = deepseekCalendarWindows(now);
       return { providerId, window5hStartMs: w.dayStart, window5hResetAtMs: w.dayEnd,
         window7dStartMs: w.weekStart, window7dResetAtMs: w.weekEnd, updatedAt: now, source: 'fallback' };
@@ -106,7 +107,7 @@ export class Scheduler {
 
   private async resolveWindowAnchorsFromFallbackChain(now: number, generation = this.generation): Promise<WindowAnchorData> {
     const providerId = this.currentProviderId();
-    if (providerId === 'deepseek') return this.stateWindowAnchors(now);
+    if (usesDailyCostWindows(providerId)) return this.stateWindowAnchors(now);
     const stateAnchors = this.store.getState().windowAnchors;
     if (stateAnchors?.providerId === providerId) {
       return this.stateWindowAnchors(now);
@@ -225,8 +226,12 @@ export class Scheduler {
     if (this.store.getState().ui.isPaused) {
       return;
     }
-
     const state = this.store.getState();
+    if (state.activeProvider === 'autodl') {
+      await this.publishLocalUsage(Date.now(), generation);
+      return;
+    }
+
     const quota = state.quota;
 
     const anchors = this.stateWindowAnchors(Date.now());
@@ -396,7 +401,7 @@ export class Scheduler {
       dataRetentionDays: this.config.dataRetentionDays,
     });
     if (generation !== this.generation) return;
-    if (localUsageFallback.entries.length > 0 || this.store.getState().usageEntries.length > 0) {
+    if (this.currentProviderId() === 'autodl' || localUsageFallback.entries.length > 0 || this.store.getState().usageEntries.length > 0) {
       this.store.dispatch({
         type: 'LOCAL_ESTIMATE',
         payload: {
@@ -450,6 +455,10 @@ export class Scheduler {
       log(`Scheduler local history error: ${err}`);
     }
     if (generation !== this.generation) return;
+    if (this.currentProviderId() === 'autodl') {
+      this.store.dispatch({ type: 'LOADING_END' });
+      return;
+    }
 
     // ── Step 1: try API first ────────────────────────────────────────────────
     const token = await this.authService.resolveToken();

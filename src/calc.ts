@@ -1,10 +1,10 @@
 // DESIGN: v2-local-estimation-design.md#quota-percentage-resolution
 // AGENTS: pure-fn | fmt-here | no-side-effect
-import { DeepseekDailyCostSnapshot, CostCurvePoint, DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
+import { AutoDLBalanceResult, AutoDLWebsiteSnapshot, DeepseekDailyCostSnapshot, CostCurvePoint, DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
 
 /** Keep at least one supported provider visible as an entry to the dashboard. */
 export function normalizeStatusBarProviders(value: unknown): string[] {
-  const supported = ['codex', 'kimi', 'claude', 'glm', 'volcengine', 'deepseek', 'cursor'];
+  const supported = ['codex', 'kimi', 'claude', 'glm', 'volcengine', 'deepseek', 'autodl', 'cursor'];
   const selected = Array.isArray(value)
     ? [...new Set(value.filter((id): id is string => typeof id === 'string' && supported.includes(id)))]
     : [];
@@ -846,7 +846,119 @@ export function parseCodexUsage(value: unknown, now: number): QuotaData | null {
 }
 
 /** Route explicit model names in Claude logs; opaque aliases retain legacy ownership. */
-export type ClaudeLogProviderId = 'claude' | 'kimi' | 'glm' | 'volcengine' | 'deepseek';
+export type ClaudeLogProviderId = 'claude' | 'kimi' | 'glm' | 'volcengine' | 'deepseek' | 'autodl';
+
+export const AUTODL_PROJECT = 'c--';
+export const AUTODL_MODEL = 'DeepSeek-V4.1-Flash';
+export const AUTODL_DASHBOARD_URL = 'https://www.autodl.art/large-model/dashboard';
+
+export function normalizeAutoDLAuthorization(value: string): string {
+  const authorization = value.trim().replace(/^Authorization:[ \t]*/i, '');
+  return /[\r\n]/.test(authorization) ? '' : authorization;
+}
+
+export function formatAutoDLDateTime(timestamp: number): string {
+  return new Date(timestamp + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+}
+
+function autoDLAmount(value: unknown): number | null {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^-?\d+$/.test(value.trim()))) return null;
+  const amount = Number(value);
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
+export function parseAutoDLBalance(value: unknown): AutoDLBalanceResult {
+  const balance = autoDLAmount((value as { available_balance?: unknown } | null)?.available_balance);
+  return balance === null ? { status: 'error' } : { status: 'ready', balance: balance / 1000 };
+}
+
+export function parseAutoDLCostCurve(value: unknown, startMs: number, endMs: number, bucketSeconds: number,
+  now = Date.now()): CostCurvePoint[] | null {
+  const list = (value as { list?: unknown } | null)?.list;
+  const rows = list === null ? [] : list;
+  if (!Array.isArray(rows)) return null;
+  const cutoff = Math.max(startMs, Math.min(endMs, now));
+  const buckets = new Map<number, number>();
+  for (const row of rows) {
+    if (typeof row?.model_name !== 'string') return null;
+    if (!isAutoDLFlash(row.model_name)) continue;
+    const time = autoDLAmount(row.created_at);
+    const timeMs = time === null ? NaN : time * 1000;
+    const assets = autoDLAmount(row.assets);
+    if (!Number.isSafeInteger(timeMs) || assets === null || assets < 0) return null;
+    if (timeMs < startMs || timeMs >= endMs || timeMs > cutoff) continue;
+    const sizeMs = bucketSeconds * 1000;
+    const bucketEnd = Math.min(startMs + (Math.floor((timeMs - startMs) / sizeMs) + 1) * sizeMs, cutoff);
+    buckets.set(bucketEnd, (buckets.get(bucketEnd) ?? 0) + assets);
+  }
+  const points: CostCurvePoint[] = [{ tMs: startMs, cumulativeRmb: 0 }];
+  let total = 0;
+  for (const [tMs, assets] of [...buckets].sort(([a], [b]) => a - b)) {
+    total += assets;
+    if (!Number.isSafeInteger(total)) return null;
+    if (tMs === startMs) points[0].cumulativeRmb = total / 1e9;
+    else points.push({ tMs, cumulativeRmb: total / 1e9 });
+  }
+  if (points[points.length - 1].tMs < cutoff) points.push({ tMs: cutoff, cumulativeRmb: total / 1e9 });
+  if (cutoff < endMs) points.push({ tMs: endMs, cumulativeRmb: null });
+  return points;
+}
+
+export function isAutoDLFlash(model: unknown): boolean {
+  return typeof model === 'string'
+    && /^(?:autodl\/)?deepseek-(?:flash|v4[._-]1[._-]flash(?:-\d{4,8})?)$/i.test(model.trim());
+}
+
+export function usesDailyCostWindows(providerId: string): boolean {
+  return providerId === 'deepseek' || providerId === 'autodl';
+}
+
+export function formatAutoDLBilling(balance: AutoDLBalanceResult | undefined, spent: number | undefined, locale: Locale) {
+  const t = makeT(locale);
+  const available = balance?.status === 'ready' ? balance.balance : undefined;
+  const total = available === undefined || spent === undefined ? undefined : spent + available;
+  const ratio = spent !== undefined && total !== undefined && total > 0 ? spent / total * 100 : undefined;
+  const usedPct = ratio !== undefined && Number.isFinite(ratio) ? ratio : undefined;
+  const usedText = usedPct === undefined ? '—' : formatPercent(usedPct, 2);
+  const money = (value: number | undefined) => value === undefined ? '—' : fmtCurrency(value, '¥');
+  const spentText = money(spent);
+  const totalText = money(total);
+  const summary = `🌸 ${spentText} · 💰 ${money(available)} · 🏠 ${totalText}`;
+  return { summary, spentText, totalText, usedPct, usedText, details: t('autodl.spendingHint') };
+}
+
+export function formatAutoDLStatus(icon: string, name: string, locale: Locale, website?: AutoDLWebsiteSnapshot): string {
+  const t = makeT(locale);
+  const balance = website?.balance;
+  const amount = balance?.status === 'ready' ? fmtCurrency(balance.balance, '¥') : '—';
+  const spent = website?.dayStartMs === deepseekCalendarWindows().dayStart ? website.recentSpend : undefined;
+  const billing = formatAutoDLBilling(balance, spent, locale);
+  const usage = billing.usedPct === undefined ? '' : ` · ${billing.usedText}`;
+  return `${icon} ${name}: ${t('deepseek.balanceIcon')}${amount}${usage}`;
+}
+
+export function formatAutoDLTooltip(state: AppState, locale: Locale, currency: string, website?: AutoDLWebsiteSnapshot): string {
+  const t = makeT(locale);
+  const local = state.localEstimate;
+  const period = website?.dayStartMs === deepseekCalendarWindows().dayStart ? website : undefined;
+  const day = period?.day ? formatDeepseekWebsiteTotal(period.day, '¥') : undefined;
+  const week = period?.week ? formatDeepseekWebsiteTotal(period.week, '¥') : undefined;
+  const balance = website?.balance;
+  const billing = formatAutoDLBilling(balance, period?.recentSpend, locale);
+  const fill = Math.min(100, Math.max(0, billing.usedPct ?? 0));
+  const bar = formatTooltipGraphic(billing.usedPct === undefined ? [] : [fill, 100 - fill], ['#f44336', '#00c853'], billing.details);
+  const amount = (localCost: number, official: string | undefined) => `${fmtCurrency(localCost, currency)} / ${official ?? '—'}`;
+  const connect = `[${t('autodl.connect')}](command:aiStatusHub.signIn?%5B%22autodl%22%5D)`;
+  return [
+    `**${t('provider.autodl')} · ${AUTODL_MODEL}**`,
+    billing.summary,
+    `🎯 ${t('autodl.spending30d')} ${bar} ${billing.usedText}`,
+    local || day || week ? `1️⃣ ${amount(local?.cost5h ?? 0, day)} · 7️⃣ ${amount(local?.cost7d ?? 0, week)}` : t('dashboard.loading'),
+    t('autodl.costExplanation'),
+    balance?.status === 'auth' ? t('autodl.tokenExpired') : balance?.status === 'error' ? t('autodl.queryFailed') : '',
+    [connect, `[${t('autodl.viewBilling')}](${AUTODL_DASHBOARD_URL})`].join(' · '),
+  ].filter(Boolean).join('\n\n');
+}
 
 export function claudeLogProvider(model: unknown): ClaudeLogProviderId {
   if (typeof model !== 'string') return 'claude';
@@ -1356,15 +1468,33 @@ export function parseDeepseekCostCurve(
 }
 
 /** Website totals are cumulative; ignore trailing future gaps and unavailable responses. */
-export function formatDeepseekWebsiteTotal(
-  result: { status: string; points?: CostCurvePoint[] }, currencySymbol: string,
-): string | undefined {
+export function websiteCostTotal(result: { status: string; points?: CostCurvePoint[] }): number | undefined {
   if (result.status !== 'ready' || !result.points) return undefined;
   for (let index = result.points.length - 1; index >= 0; index--) {
     const value = result.points[index].cumulativeRmb;
-    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return fmtCurrency(value, currencySymbol);
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
   }
   return undefined;
+}
+
+export function formatDeepseekWebsiteTotal(
+  result: { status: string; points?: CostCurvePoint[] }, currencySymbol: string,
+): string | undefined {
+  const total = websiteCostTotal(result);
+  return total === undefined ? undefined : fmtCurrency(total, currencySymbol);
+}
+
+function formatTooltipGraphic(values: number[], colors: string[], label: string): string {
+  const total = values.reduce((sum, value) => sum + value, 0);
+  let offset = 0;
+  const segments = total > 0 ? values.map((value, index) => {
+    const width = value / total * 120;
+    const segment = `<rect x="${offset}" width="${width}" height="10" fill="${colors[index]}"/>`;
+    offset += width;
+    return segment;
+  }).join('') : '';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="10"><rect width="120" height="10" fill="#555555"/>${segments}</svg>`;
+  return `<img src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}" alt="${label}" width="120" height="10"/>`;
 }
 
 /** Compact in-memory account and local usage graphics for the status-bar hover. */
@@ -1374,18 +1504,6 @@ export function formatDeepseekTooltipSections(state: AppState, locale: Locale, c
   const money = (value: unknown, symbol = currencySymbol) => safe(value) === undefined ? '—' : fmtCurrency(value as number, symbol);
   const table = (header: string[], rows: string[][]) => '<pre style="margin:0;padding:4px 0;line-height:1.4;">'
     + drawBorderTable(header, rows, header.map((_, index) => index ? 'r' : 'l')).join('\n') + '</pre>';
-  const graphic = (values: number[], colors: string[], label: string) => {
-    const total = values.reduce((sum, value) => sum + value, 0);
-    let offset = 0;
-    const segments = total > 0 ? values.map((value, index) => {
-      const width = value / total * 120;
-      const segment = `<rect x="${offset}" width="${width}" height="10" fill="${colors[index]}"/>`;
-      offset += width;
-      return segment;
-    }).join('') : '';
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="10"><rect width="120" height="10" fill="#555555"/>${segments}</svg>`;
-    return `<img src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}" alt="${label}" width="120" height="10"/>`;
-  };
   const parts = [`### 🐋 ${t('provider.deepseek')}`, ''];
   const q = state.quota;
   const billing = q?.accountBilling;
@@ -1397,7 +1515,7 @@ export function formatDeepseekTooltipSections(state: AppState, locale: Locale, c
       const clamped = Math.min(100, pct);
       const label = t('deepseek.tooltipUsed') + ' ' + formatPercent(pct, 2);
       parts.push('<table><tr><td><strong>' + t('deepseek.tooltipFunds') + '</strong></td><td>'
-        + graphic([clamped, 100 - clamped], ['#f44336', '#00c853'], label) + '</td><td>' + label + '</td></tr></table>', '');
+        + formatTooltipGraphic([clamped, 100 - clamped], ['#f44336', '#00c853'], label) + '</td><td>' + label + '</td></tr></table>', '');
     } else {
       parts.push(`**${t('deepseek.tooltipFunds')}**`, '');
     }
@@ -1439,7 +1557,7 @@ export function formatDeepseekTooltipSections(state: AppState, locale: Locale, c
     for (const period of periods) {
       const values = [period.input, period.output, period.read + period.write];
       const valid = values.every(value => safe(value) !== undefined) && Number.isFinite(values.reduce((sum, value) => sum + value, 0));
-      parts.push(`<tr><td>${period.label}</td><td>${valid ? graphic(values, ['#3794ff', '#00c853', '#e5b567'], period.label + ' ' + t('deepseek.tooltipMix')) : '—'}</td></tr>`);
+      parts.push(`<tr><td>${period.label}</td><td>${valid ? formatTooltipGraphic(values, ['#3794ff', '#00c853', '#e5b567'], period.label + ' ' + t('deepseek.tooltipMix')) : '—'}</td></tr>`);
     }
     parts.push('</table>', '', t('deepseek.tooltipScope'));
   }

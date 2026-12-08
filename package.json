@@ -2,7 +2,7 @@
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
   "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, and Cursor",
-  "version": "0.6.81",
+  "version": "0.6.87",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -72,6 +72,7 @@
             "glm",
             "volcengine",
             "deepseek",
+            "autodl",
             "cursor"
           ],
           "default": "auto",
@@ -913,6 +914,7 @@
               "glm",
               "volcengine",
               "deepseek",
+              "autodl",
               "cursor"
             ]
           },

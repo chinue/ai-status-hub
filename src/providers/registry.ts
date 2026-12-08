@@ -11,6 +11,7 @@ import { createClaudeProvider } from './claude';
 import { createVolcengineProvider } from './volcengine';
 import { createGlmProvider } from './glm';
 import { createDeepseekProvider } from './deepseek';
+import { createAutoDLProvider } from './autodl';
 import { createCursorProvider } from './cursor';
 
 export interface ProviderInfo {
@@ -27,6 +28,7 @@ const PROVIDERS: ProviderInfo[] = [
   { id: 'glm', displayName: 'GLM', displayNameZh: '智谱', create: createGlmProvider },
   { id: 'volcengine', displayName: '火山', displayNameZh: '火山', create: createVolcengineProvider },
   { id: 'deepseek', displayName: 'DeepSeek', displayNameZh: 'DeepSeek', create: createDeepseekProvider },
+  { id: 'autodl', displayName: 'AutoDL', displayNameZh: 'AutoDL', create: createAutoDLProvider },
   { id: 'cursor', displayName: 'Cursor', displayNameZh: 'Cursor', create: createCursorProvider },
 ];
 

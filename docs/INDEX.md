@@ -1,5 +1,17 @@
 # AI Status Hub 设计文档索引
 
+## AutoDL
+
+| 文件 | 设计文档 |
+|---|---|
+| `src/providers/autodl/index.ts`、`src/providers/registry.ts`、`src/providers/deepseek/pricing.ts` | [Provider 与五折费率](v2-provider-abstraction.md#autodl-provider) |
+| `src/providers/claude/localParser.ts`、`src/services/localUsageService.ts`、`src/calc.ts` | [日志归属与聚合](v2-local-estimation-design.md#autodl-本地统计) |
+| `src/config.ts`、`src/services/scheduler.ts`、`src/presenters/statusBar.ts` | [配置、刷新和状态栏](v2-phase2-implementation.md#autodl) |
+| `src/presenters/dashboard.ts` | [仪表盘](v2-dashboard-design.md#autodl) |
+| `src/i18n.ts`、`test/autodl.test.ts` | [双语提示](CODING_STANDARDS.md#autodl-双语提示)、[回归覆盖](v2-test-design.md#autodl) |
+
+AutoDL 官网账单涉及 `src/providers/autodl/auth.ts`、`src/providers/autodl/webApi.ts`、`src/providers/autodl/index.ts`、`src/calc.ts` 和 `src/types.ts`，见 [AutoDL 官网账单](v2-provider-abstraction.md#autodl-website)。`src/extension.ts` 和 `src/presenters/statusBar.ts` 见 [Phase 2](v2-phase2-implementation.md#autodl)，`src/presenters/dashboard.ts` 见 [仪表盘](v2-dashboard-design.md#autodl)，`test/autodlWeb.test.ts` 见 [账单回归](v2-test-design.md#autodl-website)。
+
 ## 提交前边界修正（0.6.61）
 
 localUsageService.ts 对应 v2-local-estimation-design.md#0661提交前边界修正2026-11-30；三个 localParser.ts 同步该文档及 v2-provider-abstraction.md#0661临时文件状态错误。目录/额度回归对应 v2-test-design.md#0661提交前边界回归。

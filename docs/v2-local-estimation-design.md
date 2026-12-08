@@ -1,5 +1,21 @@
 # AI Status Hub v2 本地估算设计文档
 
+## AutoDL 本地统计
+
+AutoDL 通过 Claude JSONL 解析器递归扫描 `~/.claude/projects` 下的 `c--` 和 `d--code-Git-rea2`。在 `c--` 中，Flash 4.1、带版本后缀的 Flash 4.1 及 `deepseek-flash`（含 AutoDL 命名空间变体）沿用原归属。在混用渠道的 `d--code-Git-rea2` 中，仅当 `requestedModel` 和响应模型都为 `DeepSeek-V4.1-Flash-1017` 时归入 AutoDL，请求名可带 `[1m]`。同文件内以官网别名请求的用量继续归 DeepSeek，其他目录沿用现有配置和模型归属规则。
+
+两家共用逐条归属规则，然后按请求 ID 去重。共享快照键升级至 `local-usage-v3`，使已有日志按新归属重新采集。
+
+AutoDL 会先写入带 `claude_cache_creation_5_m_tokens` 或 `claude_cache_creation_1_h_tokens`、无结束原因且输出为零的临时输入估算。解析器在占用请求 ID 前跳过该记录，待最终用量写入后再统计。AutoDL 共享快照键升级到 `local-usage-v4`，重新读取此前已缓存的请求。
+
+复用 DeepSeek 的 UTC+8 自然日窗口，1D 为当天，7D 为当天及前六天。聚合按记录时间应用五折费率并排除未来记录。
+
+官网余额和历史费用通过独立的网页查询读取与换算。本地日志用量和费用继续使用上面的口径。官网历史曲线将匹配模型的金额按 UTC+8 小时或天累加。
+
+AutoDL 费用进度使用官网数据。分子为当天及之前 29 个 UTC+8 自然日的模型消费，分母为消费加可用余额。
+
+AutoDL 状态栏显示官网余额及 30 天使用百分比。悬停和仪表盘提供费用明细及进度条。
+
 ## 0.6.61：提交前边界修正（2026-11-30）
 
 LocalUsageService.dispose 增加生命周期版本；getLocalUsage 在 finally 核对版本，若扫描中途已停用/替换 Provider，则在剩余异步阶段结束后再次释放原解析器和 Cline 索引。这样进行中的 native/Claude/Cline 发现阶段不会在停用后永久留下重新建立的监听器，后续启用仍可正常发现。

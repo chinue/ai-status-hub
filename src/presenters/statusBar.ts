@@ -5,7 +5,8 @@ import { Store } from '../store';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
 import { DeepseekWebApi } from '../providers/deepseek/webApi';
-import { formatDeepseekTooltipSections, formatAccountBalance, formatDeepseekBilling } from '../calc';
+import { AutoDLWebApi } from '../providers/autodl/webApi';
+import { formatAutoDLStatus, formatAutoDLTooltip, formatDeepseekTooltipSections, formatAccountBalance, formatDeepseekBilling } from '../calc';
 import {
   computeUtilization, formatPercent, formatPercentPadded, formatProviderStatus, remainingQuotaColor,
   fmtHours, fmtTokens, fmtCost, fmtDateTime, fmtResetTime, fmtReportedResetTime,
@@ -13,7 +14,7 @@ import {
   resolveWeeklyPct, resolveWindowPct,
   resolveAuthDisplayMode, hasQuotaData,
 } from '../calc';
-import { AppState, DeepseekDailyCostSnapshot } from '../types';
+import { AppState, AutoDLWebsiteSnapshot, DeepseekDailyCostSnapshot } from '../types';
 import { IProvider } from '../providers/base/types';
 
 const UPDATE_FRAMES = ['\uD83C\uDF11', '\uD83C\uDF12', '\uD83C\uDF13', '\uD83C\uDF14', '\uD83C\uDF15', '\uD83C\uDF16', '\uD83C\uDF17', '\uD83C\uDF18'];
@@ -38,6 +39,8 @@ export class StatusBarPresenter {
   private officialToday?: DeepseekDailyCostSnapshot;
   private officialRefreshInFlight = false;
   private websiteToken?: string;
+  private autoDLWebsite?: AutoDLWebsiteSnapshot;
+  private autoDLRequest = 0;
 
   constructor(private store: Store, private provider?: IProvider) {
     const alignment = this.config.statusBarAlignment;
@@ -63,6 +66,12 @@ export class StatusBarPresenter {
     return { command: 'aiStatusHub.showDashboard', title: this.displayName, arguments: [this.provider?.id ?? this.store.getState().activeProvider] };
   }
 
+  clearAutoDLWebsite(): void {
+    this.autoDLRequest++;
+    this.websiteToken = undefined;
+    this.autoDLWebsite = undefined;
+  }
+
   private render(state: AppState): void {
     if (this.disposed) return;
     try {
@@ -71,10 +80,14 @@ export class StatusBarPresenter {
       this.itemWeekly.command = this.dashboardCommand();
       this.itemWeekly.backgroundColor = undefined;
       this.itemWeekly.color = undefined;
+      if (state.activeProvider === 'autodl' && state.authStatus === 'missing') this.autoDLWebsite = undefined;
       if (state.ui.isPaused) {
         this.stopUpdateAnimation();
         this.itemWeekly.text = icon;
-      } else if (state.authStatus === 'missing' && !state.localEstimate && !state.quota) {
+      } else if (state.activeProvider === 'autodl') {
+        this.stopUpdateAnimation();
+        this.updateAutoDLStatus(state);
+      } else if (state.activeProvider !== 'autodl' && state.authStatus === 'missing' && !state.localEstimate && !state.quota) {
         this.stopUpdateAnimation();
         this.itemWeekly.text = `$(key) ${this.displayName}: ${t('statusBar.signIn')}`;
       } else if (resolveAuthDisplayMode(state) === 'blocked') {
@@ -109,9 +122,58 @@ export class StatusBarPresenter {
         if (!this.disposed) this.itemWeekly.tooltip = tooltip;
       }).catch(err => console.error('Status bar tooltip error', err));
       if (state.activeProvider === 'deepseek' && !state.ui.isPaused) void this.refreshOfficialToday();
+      if (state.activeProvider === 'autodl' && !state.ui.isPaused) void this.refreshAutoDLBilling();
     } catch (err) {
       console.error('StatusBar render error', err);
     }
+  }
+
+  private updateAutoDLStatus(state: AppState): void {
+    const text = formatAutoDLStatus(this.provider?.ui.mainIcon ?? '⚡', this.displayName,
+      ConfigService.resolveEffectiveLanguage(state.ui.language), this.autoDLWebsite);
+    if (this.itemWeekly.text !== text) this.itemWeekly.text = text;
+  }
+
+  private async refreshAutoDLBilling(): Promise<void> {
+    const auth = this.provider?.auth;
+    const request = ++this.autoDLRequest;
+    const { dayStart, dayEnd, weekStart, weekEnd } = deepseekCalendarWindows();
+    const current = () => !this.disposed && request === this.autoDLRequest
+      && this.store.getState().activeProvider === 'autodl' && !this.store.getState().ui.isPaused
+      && deepseekCalendarWindows().dayStart === dayStart;
+    try {
+      const token = await auth?.resolveWebToken?.();
+      if (!current()) return;
+      if (token !== this.websiteToken) {
+        this.websiteToken = token;
+        this.autoDLWebsite = undefined;
+        const state = this.store.getState();
+        this.updateAutoDLStatus(state);
+        const tooltip = await this.buildTooltip(state);
+        if (!current()) return;
+        this.itemWeekly.tooltip = tooltip;
+      }
+      const publish = async (fields: Partial<AutoDLWebsiteSnapshot>) => {
+        if (!current() || await auth?.resolveWebToken?.() !== token || !current()) return;
+        const previous = this.autoDLWebsite;
+        this.autoDLWebsite = {
+          balance: previous?.balance, ...(previous?.dayStartMs === dayStart ? previous : {}),
+          ...fields, dayStartMs: dayStart,
+        };
+        const state = this.store.getState();
+        this.updateAutoDLStatus(state);
+        const tooltip = await this.buildTooltip(state);
+        if (current()) this.itemWeekly.tooltip = tooltip;
+      };
+      if (!token) { await publish({}); return; }
+      const api = AutoDLWebApi.getInstance();
+      await Promise.all([
+        api.fetchBalance(token).then(balance => publish({ balance })),
+        api.fetchRecentSpend(token, dayStart).then(recentSpend => publish({ recentSpend })),
+        Promise.all([api.fetchCostCurve(token, dayStart, dayEnd), api.fetchCostCurve(token, weekStart, weekEnd)])
+          .then(([day, week]) => publish({ day, week })),
+      ]);
+    } catch { /* Keep the local tooltip if website data is unavailable. */ }
   }
 
   /** Keep the local hover immediately available; website IO shares the dashboard cache. */
@@ -191,6 +253,10 @@ export class StatusBarPresenter {
     const md = new vscode.MarkdownString();
     md.supportHtml = true;
     md.isTrusted = true;
+    if (state.activeProvider === 'autodl') {
+      md.appendMarkdown(formatAutoDLTooltip(state, locale, this.config.currencyForProvider('autodl').symbol, this.autoDLWebsite));
+      return md;
+    }
     const commandArgs = encodeURIComponent(JSON.stringify([this.provider?.id ?? state.activeProvider]));
     const glmError = ['glm', 'volcengine', 'kimi', 'deepseek'].includes(state.activeProvider) ? state.error : undefined;
 

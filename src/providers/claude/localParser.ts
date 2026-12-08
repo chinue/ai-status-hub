@@ -2,16 +2,18 @@
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 // 🔀 Provider boundary: JSONL path and format are Claude-specific.
 
-import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 import { ILocalUsageProvider, UnifiedUsageEntry, RateLimits } from '../base/types';
 import { log } from '../../utils';
-import { ClaudeLogProviderId, resolveClaudeLogProvider } from '../../calc';
+import { AUTODL_MODEL, AUTODL_PROJECT, ClaudeLogProviderId, isAutoDLFlash, resolveClaudeLogProvider } from '../../calc';
 import { ConfigService } from '../../config';
 import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
+const AUTODL_MIXED_PROJECT = 'd--code-Git-rea2';
+const AUTODL_MIXED_PROJECT_KEY = AUTODL_MIXED_PROJECT.toLowerCase();
+const AUTODL_MIXED_MODEL = 'deepseek-v4.1-flash-1017';
 
 interface FileState {
   mtimeMs: number;
@@ -27,16 +29,20 @@ interface FileState {
 interface JsonlEntry {
   type: string;
   timestamp: string;
+  requestedModel?: unknown;
   requestId?: string;
   sessionId?: string;
   message?: {
     id?: string;
     model?: string;
+    stop_reason?: string | null;
     usage?: {
       input_tokens: number;
       output_tokens: number;
       cache_read_input_tokens: number;
       cache_creation_input_tokens: number;
+      claude_cache_creation_5_m_tokens?: number;
+      claude_cache_creation_1_h_tokens?: number;
     };
   };
 }
@@ -53,7 +59,14 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
   constructor(
     private readonly providerId: ClaudeLogProviderId = 'claude',
     private readonly projectsDir = PROJECTS_DIR,
-  ) { this.fileIndex = LocalUsageService.createFileIndex([projectsDir], name => name.endsWith('.jsonl')); }
+  ) {
+    this.fileIndex = LocalUsageService.createFileIndex(
+      providerId === 'autodl'
+        ? [AUTODL_PROJECT, AUTODL_MIXED_PROJECT].map(project => path.join(projectsDir, project))
+        : [projectsDir],
+      name => name.endsWith('.jsonl'), providerId === 'autodl' ? 5 : 6,
+    );
+  }
 
   async scanSessions(opts?: {
     window5hStartMs?: number;
@@ -119,12 +132,9 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
   private async updateFileState(filePath: string): Promise<FileState> {
     const existing = this.fileStates.get(filePath);
 
-    let stat: { mtimeMs: number; ctimeMs: number; ino: number; size: number };
-    try {
-      const s = await fs.stat(filePath);
-      stat = { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, ino: s.ino, size: s.size };
-    } catch (err) {
-      if (!['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '') && existing) return existing;
+    const stat = await LocalUsageService.jsonlFileStat(filePath);
+    if (!stat) {
+      if (stat === undefined && existing) return existing;
       this.fileStates.delete(filePath);
       return { mtimeMs: 0, size: 0, entries: [] };
     }
@@ -138,9 +148,10 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
     const append = existing && existing.ino === stat.ino && existing.size < stat.size && existing.endsWithNewline
       && !!existing.checkpoint && existing.checkpoint === await LocalUsageService.jsonlCheckpoint(filePath, existing.size);
     const seenRequestIds = new Set<string>(append ? existing.seenRequestIds : undefined);
+    const project = path.relative(this.projectsDir, filePath).split(path.sep)[0].toLowerCase();
     const result = await LocalUsageService.readJsonl(filePath, line => {
       if (!line.trim()) return;
-      const entry = this.parseLine(line, seenRequestIds);
+      const entry = this.parseLine(line, seenRequestIds, project);
       if (entry) newEntries.push(entry);
     }, undefined, { start: append ? existing.size : 0, ...(stat.size ? { end: stat.size - 1 } : {}) });
     if (!result) {
@@ -153,16 +164,31 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
     return fileState;
   }
 
-  private parseLine(line: string, seenRequestIds: Set<string>): UnifiedUsageEntry | null {
+  private parseLine(line: string, seenRequestIds: Set<string>, project: string): UnifiedUsageEntry | null {
     try {
       const json = JSON.parse(line) as JsonlEntry;
       if (!json || json.type !== 'assistant' || !json.timestamp || !json.message?.usage) {
         return null;
       }
 
-      if (resolveClaudeLogProvider(json.message.model, json.sessionId,
+      const model = json.message.model;
+      // The mixed project uses the full versioned name when requesting AutoDL.
+      // Official calls can report that version while requesting the generic Flash alias.
+      const isAutoDL = project === AUTODL_PROJECT ? isAutoDLFlash(model)
+        : project === AUTODL_MIXED_PROJECT_KEY
+          && typeof model === 'string' && model.trim().toLowerCase() === AUTODL_MIXED_MODEL
+          && typeof json.requestedModel === 'string'
+          && json.requestedModel.trim().toLowerCase().replace(/\[1m\]$/, '') === AUTODL_MIXED_MODEL;
+      if (this.providerId === 'autodl' ? !isAutoDL : isAutoDL || resolveClaudeLogProvider(model, json.sessionId,
         this.sessionProviders, this.modelProviders, { timestamp: Date.parse(json.timestamp),
           glmVolcengineCutover: this.glmVolcengineCutover }) !== this.providerId) return null;
+
+      const usage = json.message.usage;
+      // AutoDL streams a preliminary prompt estimate before the final billed usage.
+      // Skip that snapshot before reserving the request ID, including on append reads.
+      if (isAutoDL && json.message.stop_reason == null && usage.output_tokens === 0
+        && (usage.claude_cache_creation_5_m_tokens !== undefined
+          || usage.claude_cache_creation_1_h_tokens !== undefined)) return null;
 
       // Deduplicate by requestId or message.id (same request may have multiple content blocks)
       const dedupeKey = json.requestId || json.message.id || null;
@@ -171,7 +197,6 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
         seenRequestIds.add(dedupeKey);
       }
 
-      const usage = json.message.usage;
       const timestamp = new Date(json.timestamp).getTime();
       if (isNaN(timestamp)) return null;
 
@@ -183,7 +208,7 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
         inputCacheCreation: usage.cache_creation_input_tokens || 0,
         cost: 0, // cost is calculated later by LocalUsageService using provider pricing
         messageId: json.requestId || json.message.id || null,
-        model: json.message.model ?? undefined,
+        model: isAutoDL ? AUTODL_MODEL : model ?? undefined,
       };
     } catch {
       return null;

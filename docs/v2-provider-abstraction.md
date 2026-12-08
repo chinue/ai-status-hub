@@ -1,5 +1,21 @@
 # AI Status Hub / ClaudeStatusEx Provider 抽象设计
 
+## AutoDL Provider
+
+供应商 ID 为 `autodl`，模型统一显示为 `DeepSeek-V4.1-Flash`。费率复用 DeepSeek 官方 Flash 的 CNY/USD 基础表，再将各项费率乘以 0.5。CNY 空闲时段的普通输入、输出、缓存读取和写入每百万 Token 分别为 ¥0.50、¥2.00、¥0.01 和 ¥0.50，高峰时段翻倍。时段和例外日期沿用 `deepseek.offPeakDates` 及 DeepSeek 的内置假日表。DeepSeek 专属自定义价格只影响 DeepSeek 自己的估算。
+
+基础费率来源为 [DeepSeek 模型与价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)。
+
+### AutoDL Website
+
+扩展让用户在 VS Code 的密码框输入已登录 AutoDL 控制台中 `Authorization` 请求头的值。以 `GET /api/v1/mllm/user/info` 验证后将值原样保存在 AutoDL 专属 SecretStorage 键中。仅向固定 AutoDL HTTPS URL 发送凭据，启用证书校验并拒绝重定向。支持 `proxyEnv` 的 Node 运行时沿用环境配置的 HTTPS 代理。校验失败保留原来的令牌，退出只清除 AutoDL 凭据。
+
+余额读取 `data.available_balance`，每 1,000 单位折合 1 元。历史消耗以 `POST /api/v1/mllm/dashboard/assets_data` 查询 UTC+8 起止时间，从 `data.list` 取 `model_name`、`created_at` 和 `assets`，匹配 Flash 4.1 后按每 1,000,000,000 单位折合 1 元。有效空区间显示零，授权失败和查询异常显示不可用。数据在内存按凭据和区间缓存，刷新可清空缓存。
+
+接口及金额单位取自 AutoDL 公开前端。 [控制台](https://www.autodl.art/large-model/dashboard) · [接口模块](https://www.autodl.art/assets/large-model.ea2d2736.js) · [金额格式化模块](https://www.autodl.art/assets/utils.84508eb3.js)
+
+30 天消费使用同一个消耗接口。扩展固定查询 UTC+8 当天及之前 29 天，筛选 Flash 4.1 后求和。30 天查询与 1D/7D 曲线共用按凭据和时间范围缓存，用户选择历史曲线仍限制在 7 天内。
+
 ## 0.6.61：临时文件状态错误
 
 Claude/Kimi/Codex localParser.updateFileState 只在 ENOENT/ENOTDIR 时删除文件状态；其他 stat 错误复用已有 entries，保留旧元数据以便下一轮重试。实际文件删除、替换或新文件首次不可读的安全回退行为继续保留，避免 Windows 临时共享访问失败使跨窗口用量归零。

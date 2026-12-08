@@ -408,6 +408,18 @@ export interface DeepseekCostCurveResult {
   fetchedAt?: number;
 }
 
+export type AutoDLBalanceResult =
+  | { status: 'ready'; balance: number }
+  | { status: 'auth' | 'error' | 'missing' };
+
+export interface AutoDLWebsiteSnapshot {
+  balance?: AutoDLBalanceResult;
+  dayStartMs: number;
+  day?: DeepseekCostCurveResult;
+  week?: DeepseekCostCurveResult;
+  recentSpend?: number;
+}
+
 /** Ephemeral, account-scoped website data used only by the status-bar hover. */
 export interface DeepseekDailyCostSnapshot {
   startMs: number;
