@@ -953,10 +953,10 @@ export function formatAutoDLTooltip(state: AppState, locale: Locale, currency: s
     `**${t('provider.autodl')} · ${AUTODL_MODEL}**`,
     billing.summary,
     `🎯 ${t('autodl.spending30d')} ${bar} ${billing.usedText}`,
-    local || day || week ? `1️⃣ ${amount(local?.cost5h ?? 0, day)} · 7️⃣ ${amount(local?.cost7d ?? 0, week)}` : t('dashboard.loading'),
-    t('autodl.costExplanation'),
-    balance?.status === 'auth' ? t('autodl.tokenExpired') : balance?.status === 'error' ? t('autodl.queryFailed') : '',
-    [connect, `[${t('autodl.viewBilling')}](${AUTODL_DASHBOARD_URL})`].join(' · '),
+    local || day ? `1️⃣ ${amount(local?.cost5h ?? 0, day)}` : '',
+    local || week ? `7️⃣ ${amount(local?.cost7d ?? 0, week)}` : '',
+    balance?.status === 'auth' ? t('deepseek.curveAuth') : balance?.status === 'error' ? t('deepseek.curveError') : '',
+    `${connect}  \n[${t('autodl.viewBilling')}](${AUTODL_DASHBOARD_URL})`,
   ].filter(Boolean).join('\n\n');
 }
 

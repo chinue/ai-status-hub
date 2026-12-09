@@ -105,10 +105,14 @@ describe('AutoDL website', () => {
 
   it('renders settings for token entry and both local and website totals', () => {
     const state = { ...defaultState(), activeProvider: 'autodl' };
-    const html = (DashboardPanel.prototype as any).getHtml.call({ store: { getState: () => state } }, 'nonce', 'en');
-    expect(html).to.include('id="autodl-available"').and.include('id="autodl-connect"');
-    expect(html).to.include('id="deepseek-cost-day-official"').and.include('id="deepseek-cost-week-official"');
-    expect(html).to.include('id="autodl-spending-fill" style="width:0%"');
+    for (const [locale, label] of [['en', 'Connect AutoDL billing'], ['zh-CN', '连接 AutoDL 账单']]) {
+      const html = (DashboardPanel.prototype as any).getHtml.call({ store: { getState: () => state } }, 'nonce', locale);
+      expect(html).to.include('id="autodl-available"');
+      expect(html).to.include(`<button id="autodl-connect" class="autodl-connect" title="${label}" aria-label="${label}">🌏</button>`);
+      expect(html).to.include('.ccu-tab, .autodl-connect { background: transparent; }');
+      expect(html).to.include('id="deepseek-cost-day-official"').and.include('id="deepseek-cost-week-official"');
+      expect(html).to.include('id="autodl-spending-fill" style="width:0%"');
+    }
   });
 
   it('queries 30 UTC+8 calendar dates and totals only the tracked model', async () => {
@@ -162,6 +166,8 @@ describe('AutoDL website', () => {
       await new Promise(resolve => setImmediate(resolve));
       expect(item.text).to.equal('⚡ AutoDL: 💰¥31.06 · 73.27%');
       expect(item.tooltip.value).to.include('🌸 ¥85.12 · 💰 ¥31.06 · 🏠 ¥116.18').and.include('73.27%');
+      expect(item.tooltip.value).to.include('command:aiStatusHub.signIn').and.include('https://www.autodl.art/large-model/dashboard');
+      expect(item.tooltip.value).not.to.match(/published peak|官方峰谷/);
     } finally { presenter.dispose(); }
   });
 

@@ -6,6 +6,8 @@
 
 AutoDL 网页凭据走扩展现有登录/退出命令。认证变更清除面板与状态栏旧会话账单，本地记录继续保留。状态栏与仪表盘复用同一内存查询缓存，手动刷新重新获取网页数据。
 
+AutoDL 悬停使用紧凑的 1D/7D 分行和短状态提示，减少靠近窗口边缘时因气泡宽度引起的偏移。详细计费说明位于仪表盘的帮助提示。悬停锚点由 VS Code 管理。
+
 ## 0.6.60：共享本地快照 v2 与心跳（2026-11-30）
 
 原配额缓存 CURRENT_VERSION=3 不变。仅 collectLocalUsage 的本地采集快照使用 version=2，并将 `local-snapshot-v2:` 加入路径哈希，隔离旧扩展宿主的写入。正文仍保存 owner/updatedAt/revision/data；旁边的 `.heartbeat` 只保存 owner/updatedAt/revision。首次或内容变化先原子替换正文，再原子替换心跳；内容不变只替换心跳。两个临时文件在 finally 清理，复用既有排他采集锁和遗留锁回收。

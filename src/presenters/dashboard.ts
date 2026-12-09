@@ -833,8 +833,9 @@ export class DashboardPanel {
       border-bottom: 1px solid var(--vscode-panel-border);
       padding-bottom: 8px; flex-wrap: wrap;
     }
+    .ccu-tab, .autodl-connect { background: transparent; }
     .ccu-tab {
-      background: transparent; color: var(--vscode-foreground);
+      color: var(--vscode-foreground);
       border: 1px solid var(--vscode-panel-border);
       padding: 4px 10px; border-radius: 999px; font-size: 0.85em;
     }
@@ -1020,7 +1021,7 @@ export class DashboardPanel {
       <strong><span title="${i18n('autodl.spending30d')}">🌸 <span id="autodl-spent">—</span></span> ·
         <span title="${i18n('autodl.availableBalance')}">💰 <span id="autodl-available" aria-live="polite">—</span></span> ·
         <span title="${i18n('deepseek.totalLabel')}">🏠 <span id="autodl-total">—</span></span></strong>
-      <button id="autodl-connect">${i18n('autodl.connect')}</button>
+      <button id="autodl-connect" class="autodl-connect" title="${i18n('autodl.connect')}" aria-label="${i18n('autodl.connect')}">🌏</button>
     </div>
     <div class="progress-row" title="${i18n('autodl.spendingHint')}">
       <div class="progress-labels"><span>🎯 ${i18n('autodl.spending30d')}</span><span id="autodl-spending-percent">—</span></div>
@@ -1593,7 +1594,9 @@ export class DashboardPanel {
       if (msg.status !== 'loading') node.textContent = msg.status === 'ready' ? msg.text : '—';
       node.title = msg.status === 'ready' ? '${i18n('autodl.availableBalance')}' : ${websiteStates}[msg.status] || '';
       node.setAttribute('aria-label', msg.status === 'ready' ? msg.text : node.title);
-      document.getElementById('autodl-connect').title = node.title;
+      const connect = document.getElementById('autodl-connect');
+      const label = connect.getAttribute('aria-label');
+      connect.title = msg.status === 'ready' || !node.title ? label : label + ' · ' + node.title;
     }
 
     function renderAutoDLSpending(billing) {
