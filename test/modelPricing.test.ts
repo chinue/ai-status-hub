@@ -20,6 +20,7 @@ const cases: Array<[string, string, string, number[]]> = [
   ['claude', 'claude-sonnet-4-6', 'claudeSonnet', [3, 15, 0.3, 3.75]],
   ['claude', 'claude-haiku-5-5', 'claudeHaiku5_5', [0.1, 0.5, 0.01, 0.125]],
   ['claude', 'claude-haiku-4-5', 'claudeHaiku', [1, 5, 0.1, 1.25]],
+  ['codex', 'gpt-6.3-astra', 'gpt6_3Astra', [8, 40, 0.4, 10]],
   ['codex', 'gpt-6.1-sol', 'gpt6_1Sol', [2, 10, 0.1, 2.5]],
   ['codex', 'gpt-6-sol', 'gpt6Sol', [2, 10, 0.2, 2.5]],
   ['codex', 'gpt-6-astra', 'gpt6Astra', [10, 50, 1, 12.5]],
@@ -63,6 +64,8 @@ describe('official model pricing (2026-10-25)', () => {
   it('supports display names, provider prefixes, snapshots and version boundaries', () => {
     for (const [name, key] of [
       ['Claude Sonnet 5.5', 'claudeSonnet5_5'], ['claude-haiku-5-5-20261001', 'claudeHaiku5_5'],
+      ['GPT-6.3 Astra', 'gpt6_3Astra'], ['gpt-6.3', 'gpt6_3Astra'],
+      ['openai/gpt-6-3-astra-20261214', 'gpt6_3Astra'], ['gpt-6.30-astra', 'gpt6Astra'],
       ['Claude Fable 5.1', 'claudeFable5_1'], ['GPT-6.1 Sol', 'gpt6_1Sol'],
       ['kimi-code/k3.1-pro-highspeed', 'k3_1ProHighspeed'], ['kimi-code/k2.7-code', 'k2_7Code'],
       ['claude-opus-5-50', 'claudeOpus'], ['claude-sonnet-5-50', 'claudeSonnet'],

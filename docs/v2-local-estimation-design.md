@@ -361,6 +361,8 @@ function calculateCost(tokens: {
 
 **默认定价**（RMB，按模型族区分，见 `src/providers/kimi/pricing.ts`）：
 
+2026-12-14，`pricingModelKey()` 优先将 `gpt-6.3-astra`、简称 `gpt-6.3` 和带日期的 Astra 快照映射到 `gpt6_3Astra`，避免套用旧版 GPT-6 Astra 的费率。详见 [Codex 定价](v2-provider-abstraction.md#codex-pricing)。
+
 2026-10-25 新增 K3.1 Pro（含 Highspeed）与 K2.7 Code（含 Highspeed），完整四项费率、模型映射和估算边界见 [Provider 定价设计](v2-provider-abstraction.md#kimi-pricing)。`pricingModelKey()` 统一维护三家模型的版本映射，Kimi Provider 复用映射，防止 K3.1 套用 K3 价格。
 
 kimi-k3（Kimi 开放平台 2026-07-16 公示）：

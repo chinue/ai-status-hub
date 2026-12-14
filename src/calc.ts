@@ -206,6 +206,7 @@ export function pricingModelKey(modelName: string, providerId?: string): string 
   if (m.includes('sonnet')) { return 'claudeSonnet'; }
   if (/haiku[\s._-]*5[\s._-]+5(?!\d)/.test(m)) { return 'claudeHaiku5_5'; }
   if (m.includes('haiku')) { return 'claudeHaiku'; }
+  if (/gpt[\s._-]*6[\s._-]+3(?:$|[\s._-]+astra(?:$|[^a-z0-9]))/.test(m)) { return 'gpt6_3Astra'; }
   if (/gpt[\s._-]*6[\s._-]+1[\s._-]+sol(?:$|[^a-z0-9])/.test(m)) { return 'gpt6_1Sol'; }
   if (/gpt[\s._-]*5[\s._-]+6(?:$|[\s._-]+sol(?:$|[^a-z0-9]))/.test(m)) { return 'gpt5_6Sol'; }
   // GPT-6 family (bare "gpt-6" falls back to the flagship Astra)

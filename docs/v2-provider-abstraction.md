@@ -257,11 +257,14 @@ export interface IPricingProvider {
 
 | 模型 | 配置键 | 输入 | 输出 | 缓存命中 | 缓存写入 |
 |---|---|---:|---:|---:|---:|
+| GPT-6.3 Astra / GPT-6.3 | gpt6_3Astra | 8 | 40 | 0.4 | 10 |
 | GPT-6 Astra | gpt6Astra | 10 | 50 | 1 | 12.5 |
 | GPT-6.1 Sol | gpt6_1Sol | 2 | 10 | 0.1 | 2.5 |
 | GPT-6 Sol | gpt6Sol | 2 | 10 | 0.2 | 2.5 |
 | GPT-6 Luna | gpt6Luna | 0.1 | 0.5 | 0.01 | 0.125 |
 | GPT-5.6 Sol / GPT-5.6 | gpt5_6Sol | 4 | 20 | 0.4 | 5 |
+
+2026-12-14 根据 [GPT-6.3 Astra 发布说明](https://openai.com/index/introducing-gpt-6-3-astra/) 和下列 API 定价核验新增行，缓存写入按 30 分钟计算。
 
 来源：[OpenAI API 定价](https://developers.openai.com/api/docs/pricing)、[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol)。GPT-5.6 Sol 促销价至少持续至 2026-11-21，需届时复核。裸 `gpt-6` 保持 Astra fallback；API 等价费用不代表订阅实际账单或额度消耗。
 

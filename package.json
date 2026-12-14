@@ -2,7 +2,7 @@
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
   "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, and Cursor",
-  "version": "0.6.89",
+  "version": "0.6.90",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -622,6 +622,34 @@
           "type": "number",
           "default": 0,
           "description": "Internal: pause state broadcast signal (timestamp). Do not modify manually."
+        },
+        "aiStatusHub.pricing.models.gpt6_3Astra.inputPerMillion": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "order": 136,
+          "description": "GPT-6.3 Astra input token price per million (USD). / GPT-6.3 Astra 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_3Astra.outputPerMillion": {
+          "type": "number",
+          "default": 40,
+          "minimum": 0,
+          "order": 137,
+          "description": "GPT-6.3 Astra output token price per million (USD). / GPT-6.3 Astra 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_3Astra.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.4,
+          "minimum": 0,
+          "order": 138,
+          "description": "GPT-6.3 Astra cache-read token price per million (USD). / GPT-6.3 Astra 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_3Astra.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "order": 139,
+          "description": "GPT-6.3 Astra cache-write (default TTL) token price per million (USD). / GPT-6.3 Astra 每百万 缓存写入（默认 TTL） token 价格（USD）。"
         },
         "aiStatusHub.pricing.models.gpt6_1Sol.inputPerMillion": {
           "type": "number",
