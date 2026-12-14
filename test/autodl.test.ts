@@ -132,7 +132,7 @@ describe('AutoDL', () => {
     }
   });
 
-  it('is selectable and renders local calendar costs with a dashboard link', () => {
+  it('is selectable and renders local calendar costs without a billing link', () => {
     expect(normalizeStatusBarProviders(['autodl'])).to.deep.equal(['autodl']);
     const state = { ...defaultState(), activeProvider: 'autodl' };
     const panel = DashboardPanel.prototype as any;
@@ -140,7 +140,7 @@ describe('AutoDL', () => {
     const totals = html.match(/<div id="deepseek-calendar-totals"[\s\S]*?<\/div>/)![0];
     expect(totals).to.include('id="deepseek-cost-day"').and.include('id="deepseek-cost-week"');
     expect(totals).to.include('id="deepseek-cost-day-official"');
-    expect(html).to.include('https://www.autodl.art/large-model/dashboard');
+    expect(totals).not.to.include('<a ');
     expect(html).to.include('data-tab="w5h">1D</button>');
     const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].pop()![1];
     expect(() => new Script(script)).not.to.throw();

@@ -2,7 +2,7 @@
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 
 import { UsageEntry } from '../types';
-import { deepseekCalendarWindows, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, usesDailyCostWindows } from '../calc';
+import { deepseekCalendarWindows, isGpt56SolPromotion, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, usesDailyCostWindows } from '../calc';
 import * as fs from 'fs/promises';
 import { createReadStream, watch, FSWatcher } from 'fs';
 import { createHash } from 'crypto';
@@ -456,7 +456,8 @@ export class LocalUsageService {
         const model = entry.model ?? this.provider.pricing.defaultModelName;
         // DeepSeek and AutoDL use per-date exceptions to their peak rates.
         const timeKey = calendar ? `${Math.floor((entry.timestamp + 8 * 3600000) / 86400000)}:${isVolcenginePeak(entry.timestamp)}`
-          : this.provider.id === 'volcengine' ? String(isVolcenginePeak(entry.timestamp)) : '';
+          : this.provider.id === 'volcengine' ? String(isVolcenginePeak(entry.timestamp))
+          : this.provider.id === 'codex' && isGpt56SolPromotion(entry.timestamp) ? 'promo' : '';
         const priceKey = `${model}:${timeKey}`;
         let pricing = prices.get(priceKey);
         if (!pricing) { pricing = this.provider.pricing.getPricing(model, entry.timestamp); prices.set(priceKey, pricing); }

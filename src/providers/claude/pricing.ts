@@ -8,6 +8,9 @@ import { pricingModelKey } from '../../calc';
 const USD: Currency = { code: 'USD', symbol: '$' };
 
 export const DEFAULT_CLAUDE_PRICING = {
+  fable5_2: {
+    inputPerMillion: 8, outputPerMillion: 40, cacheReadPerMillion: 0.2, cacheCreatePerMillion: 10,
+  },
   fable5_1: {
     inputPerMillion: 10, outputPerMillion: 50, cacheReadPerMillion: 0.25, cacheCreatePerMillion: 12.5,
   },
@@ -58,18 +61,17 @@ export class ClaudePricingProvider implements IPricingProvider {
 
   getPricing(modelName: string): TokenPricing {
     // Read from config so users can customize; config.getPricing handles model family mapping
-    const cfgPricing = ConfigService.getInstance().getPricing(modelName, 'claude');
     const m = modelName.toLowerCase();
     const key = pricingModelKey(m);
     const newDefaults: Record<string, TokenPricing> = {
+      claudeFable5_2: DEFAULT_CLAUDE_PRICING.fable5_2,
       claudeFable5_1: DEFAULT_CLAUDE_PRICING.fable5_1,
       claudeSonnet5_5: DEFAULT_CLAUDE_PRICING.sonnet5_5,
       claudeSonnet5: DEFAULT_CLAUDE_PRICING.sonnet5,
       claudeHaiku5_5: DEFAULT_CLAUDE_PRICING.haiku5_5,
     };
-    if (Object.prototype.hasOwnProperty.call(newDefaults, key)) {
-      return { ...newDefaults[key], ...cfgPricing };
-    }
+    const cfgPricing = ConfigService.getInstance().getPricing(modelName, 'claude', newDefaults[key], key);
+    if (Object.prototype.hasOwnProperty.call(newDefaults, key)) return cfgPricing;
     if (key === 'claudeFable') {
       return { ...DEFAULT_CLAUDE_PRICING.fable, ...cfgPricing };
     }

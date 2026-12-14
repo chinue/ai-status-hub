@@ -2634,7 +2634,7 @@ this.store.dispatch({
 
 ### 定价配置核验（2026-10-25）
 
-`src/config.ts` 保留 customModels → Provider 专属 → 全局 → fallback 的价格优先级。官方日期默认值更新为 2026-10-25；Codex 官方链接指向 OpenAI API 定价文档，Kimi 指向开放平台定价，避免跳转订阅套餐页。新增模型配置键及四项费率见 [Provider 定价设计](v2-provider-abstraction.md#claude-pricing)。
+`src/config.ts` 保留 customModels → Provider 专属 → 全局 → fallback 的价格优先级。官方日期默认值更新为 2026-12-14。Codex 历史促销价仅允许显式配置覆盖，忽略设置架构中的当前标准默认值，保留用户配置的零价；Codex 官方链接指向 OpenAI API 定价文档，Kimi 指向开放平台定价，避免跳转订阅套餐页。新增模型配置键及四项费率见 [Provider 定价设计](v2-provider-abstraction.md#claude-pricing)。
 
 ### 多 Provider 运行实例（0.6.0，2026-10-25）
 

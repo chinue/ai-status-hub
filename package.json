@@ -2,7 +2,7 @@
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
   "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, and Cursor",
-  "version": "0.6.90",
+  "version": "0.6.92",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -608,7 +608,7 @@
         },
         "aiStatusHub.pricing.officialDate": {
           "type": "string",
-          "default": "2026-10-25",
+          "default": "2026-12-14",
           "order": 85,
           "description": "Pricing publish date displayed next to the official pricing link (YYYY-MM-DD)."
         },
@@ -679,30 +679,198 @@
           "order": 143,
           "description": "GPT-6.1 Sol cache-write (default TTL) token price per million (USD). / GPT-6.1 Sol 每百万 缓存写入（默认 TTL） token 价格（USD）。"
         },
+        "aiStatusHub.pricing.models.gpt6_2Astra.inputPerMillion": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "order": 180,
+          "description": "GPT-6.2 Astra input token price per million (USD). / GPT-6.2 Astra 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Astra.outputPerMillion": {
+          "type": "number",
+          "default": 40,
+          "minimum": 0,
+          "order": 181,
+          "description": "GPT-6.2 Astra output token price per million (USD). / GPT-6.2 Astra 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Astra.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.4,
+          "minimum": 0,
+          "order": 182,
+          "description": "GPT-6.2 Astra cache-read token price per million (USD). / GPT-6.2 Astra 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Astra.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "order": 183,
+          "description": "GPT-6.2 Astra cache-write (default TTL) token price per million (USD). / GPT-6.2 Astra 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Sol.inputPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "order": 184,
+          "description": "GPT-6.2 Sol input token price per million (USD). / GPT-6.2 Sol 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Sol.outputPerMillion": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "order": 185,
+          "description": "GPT-6.2 Sol output token price per million (USD). / GPT-6.2 Sol 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Sol.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.1,
+          "minimum": 0,
+          "order": 186,
+          "description": "GPT-6.2 Sol cache-read token price per million (USD). / GPT-6.2 Sol 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_2Sol.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 2.5,
+          "minimum": 0,
+          "order": 187,
+          "description": "GPT-6.2 Sol cache-write (default TTL) token price per million (USD). / GPT-6.2 Sol 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_1Terra.inputPerMillion": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "order": 188,
+          "description": "GPT-6.1 Terra input token price per million (USD). / GPT-6.1 Terra 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_1Terra.outputPerMillion": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "order": 189,
+          "description": "GPT-6.1 Terra output token price per million (USD). / GPT-6.1 Terra 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_1Terra.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.05,
+          "minimum": 0,
+          "order": 190,
+          "description": "GPT-6.1 Terra cache-read token price per million (USD). / GPT-6.1 Terra 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt6_1Terra.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 1.25,
+          "minimum": 0,
+          "order": 191,
+          "description": "GPT-6.1 Terra cache-write (default TTL) token price per million (USD). / GPT-6.1 Terra 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Terra.inputPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "order": 192,
+          "description": "GPT-5.6 Terra input token price per million (USD). / GPT-5.6 Terra 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Terra.outputPerMillion": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "order": 193,
+          "description": "GPT-5.6 Terra output token price per million (USD). / GPT-5.6 Terra 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Terra.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "order": 194,
+          "description": "GPT-5.6 Terra cache-read token price per million (USD). / GPT-5.6 Terra 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Terra.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 2.5,
+          "minimum": 0,
+          "order": 195,
+          "description": "GPT-5.6 Terra cache-write (default TTL) token price per million (USD). / GPT-5.6 Terra 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Luna.inputPerMillion": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "order": 196,
+          "description": "GPT-5.6 Luna input token price per million (USD). / GPT-5.6 Luna 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Luna.outputPerMillion": {
+          "type": "number",
+          "default": 1.2,
+          "minimum": 0,
+          "order": 197,
+          "description": "GPT-5.6 Luna output token price per million (USD). / GPT-5.6 Luna 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Luna.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.02,
+          "minimum": 0,
+          "order": 198,
+          "description": "GPT-5.6 Luna cache-read token price per million (USD). / GPT-5.6 Luna 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.gpt5_6Luna.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0.25,
+          "minimum": 0,
+          "order": 199,
+          "description": "GPT-5.6 Luna cache-write (default TTL) token price per million (USD). / GPT-5.6 Luna 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.claudeFable5_2.inputPerMillion": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "order": 200,
+          "description": "Claude Fable / Mythos 5.2 input token price per million (USD). / Claude Fable / Mythos 5.2 每百万 输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.claudeFable5_2.outputPerMillion": {
+          "type": "number",
+          "default": 40,
+          "minimum": 0,
+          "order": 201,
+          "description": "Claude Fable / Mythos 5.2 output token price per million (USD). / Claude Fable / Mythos 5.2 每百万 输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.claudeFable5_2.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "order": 202,
+          "description": "Claude Fable / Mythos 5.2 cache-read token price per million (USD). / Claude Fable / Mythos 5.2 每百万 缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.models.claudeFable5_2.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "order": 203,
+          "description": "Claude Fable / Mythos 5.2 cache-write (default TTL) token price per million (USD). / Claude Fable / Mythos 5.2 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
         "aiStatusHub.pricing.models.gpt5_6Sol.inputPerMillion": {
           "type": "number",
-          "default": 4,
+          "default": 5,
           "minimum": 0,
           "order": 144,
           "description": "GPT-5.6 Sol input token price per million (USD). / GPT-5.6 Sol 每百万 输入 token 价格（USD）。"
         },
         "aiStatusHub.pricing.models.gpt5_6Sol.outputPerMillion": {
           "type": "number",
-          "default": 20,
+          "default": 30,
           "minimum": 0,
           "order": 145,
           "description": "GPT-5.6 Sol output token price per million (USD). / GPT-5.6 Sol 每百万 输出 token 价格（USD）。"
         },
         "aiStatusHub.pricing.models.gpt5_6Sol.cacheReadPerMillion": {
           "type": "number",
-          "default": 0.4,
+          "default": 0.5,
           "minimum": 0,
           "order": 146,
           "description": "GPT-5.6 Sol cache-read token price per million (USD). / GPT-5.6 Sol 每百万 缓存命中 token 价格（USD）。"
         },
         "aiStatusHub.pricing.models.gpt5_6Sol.cacheCreatePerMillion": {
           "type": "number",
-          "default": 5,
+          "default": 6.25,
           "minimum": 0,
           "order": 147,
           "description": "GPT-5.6 Sol cache-write (default TTL) token price per million (USD). / GPT-5.6 Sol 每百万 缓存写入（默认 TTL） token 价格（USD）。"
@@ -953,6 +1121,34 @@
           "default": [
             "kimi"
           ]
+        },
+        "aiStatusHub.pricing.glm.models.glm5_4.inputPerMillion": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "order": 316,
+          "description": "GLM-5.4 inputPerMillion standard API-equivalent reference price (CNY per million tokens). Not Coding Plan charges. / GLM-5.4 每百万 token 输入参考价（人民币）。"
+        },
+        "aiStatusHub.pricing.glm.models.glm5_4.outputPerMillion": {
+          "type": "number",
+          "default": 28,
+          "minimum": 0,
+          "order": 317,
+          "description": "GLM-5.4 outputPerMillion standard API-equivalent reference price (CNY per million tokens). Not Coding Plan charges. / GLM-5.4 每百万 token 输出参考价（人民币）。"
+        },
+        "aiStatusHub.pricing.glm.models.glm5_4.cacheReadPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "order": 318,
+          "description": "GLM-5.4 cacheReadPerMillion standard API-equivalent reference price (CNY per million tokens). Not Coding Plan charges. / GLM-5.4 每百万 token 缓存命中参考价（人民币）。"
+        },
+        "aiStatusHub.pricing.glm.models.glm5_4.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "order": 319,
+          "description": "GLM-5.4 cacheCreatePerMillion standard API-equivalent reference price (CNY per million tokens). Not Coding Plan charges. / GLM-5.4 每百万 token 缓存写入参考价（人民币）。"
         },
         "aiStatusHub.pricing.glm.models.glm5_3.inputPerMillion": {
           "type": "number",

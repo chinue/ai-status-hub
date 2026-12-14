@@ -321,7 +321,7 @@ export class ConfigService {
   }
 
   get pricingOfficialDate(): string {
-    return this.cfg.get<string>('pricing.officialDate', '2026-10-25');
+    return this.cfg.get<string>('pricing.officialDate', '2026-12-14');
   }
 
   private readPriceOverride(key: string, explicitOnly: boolean): number | undefined {
@@ -362,8 +362,8 @@ export class ConfigService {
     const providerPrefix = `pricing.${providerId}.models.${key}`;
     const globalPrefix = `pricing.models.${key}`;
 
-    // Dynamic DeepSeek rates accept only explicit scoped settings, never schema defaults.
-    const explicitOnly = providerId === 'deepseek';
+    // Dynamic DeepSeek and historical Codex rates accept only explicit scoped settings, never schema defaults.
+    const explicitOnly = providerId === 'deepseek' || (providerId === 'codex' && defaults !== undefined);
     // A null override means automatic pricing; explicit numeric zero remains valid.
     const input = this.readPriceOverride(`${providerPrefix}.inputPerMillion`, explicitOnly)
       ?? this.readPriceOverride(`${globalPrefix}.inputPerMillion`, explicitOnly) ?? defaults?.inputPerMillion ?? 2.00;

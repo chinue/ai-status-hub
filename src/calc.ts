@@ -175,6 +175,11 @@ function unwrapDeepseekCcsModel(model: string): string {
   return model.replace(/^ccs-claude-deepseek--(?=deepseek[-_.])/, '');
 }
 
+// Use the announced inclusive promotional dates as UTC days for local estimates.
+export function isGpt56SolPromotion(timestamp?: number): boolean {
+  return timestamp !== undefined && timestamp >= Date.UTC(2026, 7, 21) && timestamp < Date.UTC(2026, 10, 22);
+}
+
 /** 将模型名映射为定价配置键（须与 package.json 中 pricing.*.models.<key> 完全一致，区分大小写）。
  *  示例：pricingModelKey('claude-opus-5-5') → 'claudeOpus5_5'；pricingModelKey('gpt-6-sol') → 'gpt6Sol'
  */
@@ -186,9 +191,26 @@ export function pricingModelKey(modelName: string, providerId?: string): string 
     if (/^deepseek-v4-pro(?:-\d{4,8})?$/.test(name)) return 'deepseekPro';
     return 'deepseekUnknown';
   }
+  // Compare the model segment only, ignoring gateway names and dated snapshots.
+  const gpt = m.slice(Math.max(m.lastIndexOf('/'), m.lastIndexOf(':gpt')) + 1).replace(/[\s._-]+/g, '-')
+    .replace(/^gpt(?=\d)/, 'gpt-').replace(/-\d{4}-?\d{2}-?\d{2}$/, '');
+  if (/^gpt-6-3(?:$|-astra\b)/.test(gpt)) return 'gpt6_3Astra';
+  if (/^gpt-6-2(?:$|-astra\b)/.test(gpt)) return 'gpt6_2Astra';
+  if (/^gpt-6-2-sol\b/.test(gpt)) return 'gpt6_2Sol';
+  if (/^gpt-6-1-terra\b/.test(gpt)) return 'gpt6_1Terra';
+  if (/^gpt-6-1-sol\b/.test(gpt)) return 'gpt6_1Sol';
+  if (/^gpt-5-6-terra\b/.test(gpt)) return 'gpt5_6Terra';
+  if (/^gpt-5-6-luna\b/.test(gpt)) return 'gpt5_6Luna';
+  if (/^gpt-5-6(?:$|-sol\b)/.test(gpt)) return 'gpt5_6Sol';
+  if (/^gpt-6\b/.test(gpt)) {
+    if (/-luna\b/.test(gpt)) return 'gpt6Luna';
+    if (/-sol\b/.test(gpt)) return 'gpt6Sol';
+    return 'gpt6Astra';
+  }
   // GLM namespace/display-name aliases; version boundaries keep 5.30 distinct from 5.3.
   if (providerId === 'volcengine' && /deepseek[._-]v4[._-]1[._-]flash[._-]economy(?:$|[-_])/.test(m)) return 'deepseekV4_1FlashEconomy';
   if (providerId === 'volcengine' && /kimi[._-]k2[._-]8[._-]preview(?:$|[-_])/.test(m)) return 'k2_8Preview';
+  if (/glm[\s._-]*5[\s._-]+4(?!\d)/.test(m)) return 'glm5_4';
   const glm53 = /glm[\s._-]*5[\s._-]+3(?!\d)(?:[\s._-]+(flashx|flash)(?=$|[^a-z0-9]))?/.exec(m);
   if (glm53) {
     if (glm53[1] === 'flashx') return 'glm5_3FlashX';
@@ -197,6 +219,7 @@ export function pricingModelKey(modelName: string, providerId?: string): string 
   }
   if (/glm[\s._-]*5[\s._-]+2(?!\d)/.test(m)) return 'glm5_2';
   // Claude family
+  if (/(?:fable|mythos)[\s._-]*5[\s._-]+2(?!\d)/.test(m)) { return 'claudeFable5_2'; }
   if (/(?:fable|mythos)[\s._-]*5[\s._-]+1(?!\d)/.test(m)) { return 'claudeFable5_1'; }
   if (m.includes('fable') || m.includes('mythos')) { return 'claudeFable'; }
   if (/opus[\s._-]*5[\s._-]+5(?!\d)/.test(m)) { return 'claudeOpus5_5'; }
@@ -206,15 +229,6 @@ export function pricingModelKey(modelName: string, providerId?: string): string 
   if (m.includes('sonnet')) { return 'claudeSonnet'; }
   if (/haiku[\s._-]*5[\s._-]+5(?!\d)/.test(m)) { return 'claudeHaiku5_5'; }
   if (m.includes('haiku')) { return 'claudeHaiku'; }
-  if (/gpt[\s._-]*6[\s._-]+3(?:$|[\s._-]+astra(?:$|[^a-z0-9]))/.test(m)) { return 'gpt6_3Astra'; }
-  if (/gpt[\s._-]*6[\s._-]+1[\s._-]+sol(?:$|[^a-z0-9])/.test(m)) { return 'gpt6_1Sol'; }
-  if (/gpt[\s._-]*5[\s._-]+6(?:$|[\s._-]+sol(?:$|[^a-z0-9]))/.test(m)) { return 'gpt5_6Sol'; }
-  // GPT-6 family (bare "gpt-6" falls back to the flagship Astra)
-  if (/gpt[\s._-]*6/.test(m)) {
-    if (m.includes('luna')) { return 'gpt6Luna'; }
-    if (m.includes('sol')) { return 'gpt6Sol'; }
-    return 'gpt6Astra';
-  }
   // Kimi family
   if (/k3[\s._-]+1[\s._-]+pro(?:$|[^a-z0-9])/.test(m)) {
     return m.includes('highspeed') ? 'k3_1ProHighspeed' : 'k3_1Pro';

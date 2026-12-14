@@ -19,6 +19,7 @@ describe('GLM official API-equivalent pricing', () => {
   afterEach(() => { sinon.restore(); ConfigService.getInstance().setActiveProviderId('codex'); });
 
   for (const [model, key, rates] of [
+    ['glm-5.4', 'glm5_4', [8, 28, 2, 8]],
     ['glm-5.3', 'glm5_3', [8, 28, 2, 8]],
     ['z-ai/GLM-5.3', 'glm5_3', [8, 28, 2, 8]],
     ['flash-gateway/glm-5.3', 'glm5_3', [8, 28, 2, 8]],

@@ -235,10 +235,11 @@ export interface IPricingProvider {
 
 #### Claude pricing
 
-核验日期：2026-10-25。单位：USD / 百万 tokens；缓存写入使用默认 5 分钟档。
+2026-12-14 补核 Fable / Mythos 5.2。单位：USD / 百万 tokens；缓存写入使用默认 5 分钟档。
 
 | 模型 | 配置键 | 输入 | 输出 | 缓存命中 | 缓存写入 |
 |---|---|---:|---:|---:|---:|
+| Fable / Mythos 5.2 | claudeFable5_2 | 8 | 40 | 0.2 | 10 |
 | Fable / Mythos 5.1 | claudeFable5_1 | 10 | 50 | 0.25 | 12.5 |
 | Fable / Mythos 5 | claudeFable | 10 | 50 | 1 | 12.5 |
 | Opus 5.5 | claudeOpus5_5 | 4 | 20 | 0.2 | 5 |
@@ -253,20 +254,25 @@ export interface IPricingProvider {
 
 #### Codex pricing
 
-核验日期：2026-10-25。单位：USD / 百万 tokens；Standard、短上下文、默认 30 分钟缓存写入。
+核验日期：2026-12-14。单位：USD / 百万 tokens；Standard、短上下文、默认 30 分钟缓存写入。
 
 | 模型 | 配置键 | 输入 | 输出 | 缓存命中 | 缓存写入 |
 |---|---|---:|---:|---:|---:|
 | GPT-6.3 Astra / GPT-6.3 | gpt6_3Astra | 8 | 40 | 0.4 | 10 |
+| GPT-6.2 Astra / GPT-6.2 | gpt6_2Astra | 8 | 40 | 0.4 | 10 |
+| GPT-6.2 Sol | gpt6_2Sol | 2 | 10 | 0.1 | 2.5 |
+| GPT-6.1 Terra | gpt6_1Terra | 1 | 5 | 0.05 | 1.25 |
 | GPT-6 Astra | gpt6Astra | 10 | 50 | 1 | 12.5 |
 | GPT-6.1 Sol | gpt6_1Sol | 2 | 10 | 0.1 | 2.5 |
 | GPT-6 Sol | gpt6Sol | 2 | 10 | 0.2 | 2.5 |
 | GPT-6 Luna | gpt6Luna | 0.1 | 0.5 | 0.01 | 0.125 |
-| GPT-5.6 Sol / GPT-5.6 | gpt5_6Sol | 4 | 20 | 0.4 | 5 |
+| GPT-5.6 Sol / GPT-5.6 | gpt5_6Sol | 5 | 30 | 0.5 | 6.25 |
+| GPT-5.6 Terra | gpt5_6Terra | 2 | 12 | 0.2 | 2.5 |
+| GPT-5.6 Luna | gpt5_6Luna | 0.2 | 1.2 | 0.02 | 0.25 |
 
 2026-12-14 根据 [GPT-6.3 Astra 发布说明](https://openai.com/index/introducing-gpt-6-3-astra/) 和下列 API 定价核验新增行，缓存写入按 30 分钟计算。
 
-来源：[OpenAI API 定价](https://developers.openai.com/api/docs/pricing)、[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol)。GPT-5.6 Sol 促销价至少持续至 2026-11-21，需届时复核。裸 `gpt-6` 保持 Astra fallback；API 等价费用不代表订阅实际账单或额度消耗。
+来源：[OpenAI API 定价](https://developers.openai.com/api/docs/pricing)、[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[GPT-5.6 Sol](https://developers.openai.com/api/docs/models/gpt-5.6-sol)。按 [OpenAI 公告](https://developers.openai.com/api/docs/changelog) 覆盖的日期，GPT-5.6 Sol 在 2026-08-21 至 11-21（含，按 UTC 估算）使用 4 / 20 / 0.4 / 5。公告只承诺至少持续至 11-21，后续记录及无时间戳查询采用标准价。裸 `gpt-6` 保持 Astra fallback；API 等价费用不代表订阅实际账单或额度消耗。
 
 #### Kimi pricing
 
@@ -517,7 +523,7 @@ Codex Pro 的 primary 可能是每周窗口（10080 分钟），secondary 为空
 
 | 模型 | 未缓存输入 | 输出 | 缓存命中 | 缓存创建参考 |
 |---|---:|---:|---:|---:|
-| GLM-5.3 / GLM-5.2 | 8 | 28 | 2 | 8 |
+| GLM-5.4 / GLM-5.3 / GLM-5.2 | 8 | 28 | 2 | 8 |
 | GLM-5.3-Flash | 0.8 | 2.8 | 0.23 | 0.8 |
 | GLM-5.3-FlashX | 2 | 7 | 0.57 | 2 |
 

@@ -12,7 +12,7 @@ import { ConfigService } from '../config';
 import { makeT } from '../i18n';
 import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
-import { AUTODL_DASHBOARD_URL, formatAutoDLBilling, usesDailyCostWindows } from '../calc';
+import { formatAutoDLBilling, usesDailyCostWindows } from '../calc';
 import { HistoryService } from '../services/historyService';
 import {
   AppState, UsageEntry, DashboardMessage, KimiUsageData, DashboardAggregates,
@@ -1032,7 +1032,6 @@ export class DashboardPanel {
     <div id="deepseek-calendar-totals" class="deepseek-calendar-totals" style="${dailyCosts ? '' : 'display:none;'}" title="${websiteCostHelp}">
       <span title="${i18n('deepseek.dayWindow')}"><span aria-hidden="true">${i18n('deepseek.dayCostIcon')}</span><span id="deepseek-cost-day">—</span>/<span id="deepseek-cost-day-official" class="deepseek-official-cost">—</span></span>
       <span title="${i18n('deepseek.sevenDays')}"><span aria-hidden="true">${i18n('deepseek.weekCostIcon')}</span><span id="deepseek-cost-week">—</span>/<span id="deepseek-cost-week-official" class="deepseek-official-cost">—</span></span>
-      ${isAutoDL ? `<a href="${AUTODL_DASHBOARD_URL}" target="_blank" rel="noopener noreferrer">${i18n('autodl.viewBilling')}</a>` : ''}
     </div>
     <div class="progress-row" id="row-5h" style="${isAutoDL || this.store.getState().quota?.has5hLimit === false ? 'display:none' : ''}">
       <div class="progress-labels">
