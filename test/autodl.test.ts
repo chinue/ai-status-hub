@@ -10,6 +10,7 @@ import { formatAutoDLTooltip, normalizeStatusBarProviders } from '../src/calc';
 import { ClaudeLocalParser } from '../src/providers/claude/localParser';
 import { getProvider } from '../src/providers/registry';
 import { DashboardPanel } from '../src/presenters/dashboard';
+import { CacheService } from '../src/services/cacheService';
 import { LocalUsageService } from '../src/services/localUsageService';
 import { Scheduler } from '../src/services/scheduler';
 import { defaultState, Store } from '../src/store';
@@ -101,6 +102,40 @@ describe('AutoDL', () => {
       }
     });
   }
+
+  it('isolates Flash 1214 routing from fresh snapshots published by older windows', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autodl-snapshot-'));
+    const cacheFile = path.join(root, 'cache.json');
+    const legacy = new CacheService(cacheFile);
+    const cfg = ConfigService.getInstance();
+    const model = 'DeepSeek-V4.1-Flash-1214';
+    const timestamp = Date.now();
+    try {
+      const project = path.join(root, 'd--code-Git-rea2');
+      await fs.mkdir(project);
+      await fs.writeFile(path.join(project, 'session.jsonl'), JSON.stringify({
+        type: 'assistant', timestamp: new Date(timestamp).toISOString(), requestedModel: model + '[1m]',
+        message: { id: 'flash', model, usage: { input_tokens: 441, output_tokens: 4, cache_read_input_tokens: 267264 } },
+      }));
+      for (const id of ['autodl', 'deepseek'] as const) {
+        const version = id === 'autodl' ? 'local-usage-v4' : 'local-usage-v3';
+        const key = JSON.stringify([version, id, [], 365, cfg.claudeLogSessionProviders,
+          cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
+        await legacy.collectLocalUsage(key, async () => ({
+          entries: id === 'autodl' ? [] : [{ timestamp, model, messageId: 'flash', inputOther: 441,
+            output: 4, inputCacheRead: 267264, inputCacheCreation: 0, cost: 0 }],
+          rateLimits: null,
+        }), 0);
+        const service = new LocalUsageService([], new CacheService(cacheFile));
+        service.setProvider({ ...getProvider(id)!, localUsage: new ClaudeLocalParser(id, root) });
+        try {
+          const usage = await service.getLocalUsage();
+          expect(usage.requestsToday, id).to.equal(id === 'autodl' ? 1 : 0);
+          if (id === 'autodl') expect(usage.costToday).to.be.greaterThan(0);
+        } finally { service.dispose(); }
+      }
+    } finally { await fs.rm(root, { recursive: true, force: true }); }
+  });
 
   it('waits for final AutoDL usage instead of charging a preliminary prompt estimate', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autodl-final-usage-'));

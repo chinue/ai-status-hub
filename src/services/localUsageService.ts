@@ -1,4 +1,4 @@
-// DESIGN: v2-local-estimation-design.md
+// DESIGN: v2-local-estimation-design.md#autodl-本地统计
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 
 import { UsageEntry } from '../types';
@@ -404,7 +404,9 @@ export class LocalUsageService {
       });
       if (this.sharedCache) {
         const cfg = ConfigService.getInstance();
-        const version = this.provider.id === 'autodl' ? 'local-usage-v4' : 'local-usage-v3';
+        // Both sides of the Flash 1214 routing change must ignore snapshots renewed by older windows.
+        const version = this.provider.id === 'autodl' || this.provider.id === 'deepseek'
+          ? 'local-usage-v5' : 'local-usage-v3';
         const key = JSON.stringify([version, this.provider.id, this.clineRoots, opts?.dataRetentionDays ?? 365,
           cfg.claudeLogSessionProviders, cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
         this.sharedUsage = await this.sharedCache.collectLocalUsage(key, collect,
