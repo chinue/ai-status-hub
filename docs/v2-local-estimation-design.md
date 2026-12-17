@@ -2,7 +2,7 @@
 
 ## AutoDL 本地统计
 
-AutoDL 通过 Claude JSONL 解析器递归扫描 `~/.claude/projects` 下的 `c--` 和 `d--code-Git-rea2`。在 `c--` 中，Flash 4.1、带版本后缀的 Flash 4.1 及 `deepseek-flash`（含 AutoDL 命名空间变体）沿用原归属。在混用渠道的 `d--code-Git-rea2` 中，仅当 `requestedModel` 和响应模型都为 `DeepSeek-V4.1-Flash-1017` 时归入 AutoDL，请求名可带 `[1m]`。同文件内以官网别名请求的用量继续归 DeepSeek，其他目录沿用现有配置和模型归属规则。
+AutoDL 通过 Claude JSONL 解析器递归扫描 `~/.claude/projects` 下的 `c--` 和 `d--code-Git-rea2`。在 `c--` 中，Flash 4.1、带版本后缀的 Flash 4.1 及 `deepseek-flash`（含 AutoDL 命名空间变体）沿用原归属。在混用渠道的 `d--code-Git-rea2` 中，仅当 `requestedModel` 和响应模型一致且为 `DeepSeek-V4.1-Flash-1017` 或 `DeepSeek-V4.1-Flash-1214` 时归入 AutoDL，请求名可带 `[1m]`。同文件内以官网别名请求的用量继续归 DeepSeek，其他目录沿用现有配置和模型归属规则。
 
 两家共用逐条归属规则，然后按请求 ID 去重。共享快照键升级至 `local-usage-v3`，使已有日志按新归属重新采集。
 

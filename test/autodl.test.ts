@@ -62,44 +62,45 @@ describe('AutoDL', () => {
     expect(pricing.getPricing('deepseek-v4-pro').inputPerMillion).to.equal(0);
   });
 
-  it('routes a mixed project request by its requested model even when both channels report the same version', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autodl-mixed-'));
-    const auto = new ClaudeLocalParser('autodl', root);
-    const official = new ClaudeLocalParser('deepseek', root);
-    const version = 'DeepSeek-V4.1-Flash-1017';
-    const autoRequest = version + '[1m]';
-    const log = (requestId: string, model: string, requestedModel?: string) => JSON.stringify({
-      type: 'assistant', timestamp: new Date().toISOString(), requestId, requestedModel, sessionId: 'mixed',
-      message: { model, usage: { input_tokens: 5, output_tokens: 9 } },
+  for (const version of ['DeepSeek-V4.1-Flash-1017', 'DeepSeek-V4.1-Flash-1214']) {
+    it(`routes mixed project requests for ${version} by requested model`, async () => {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autodl-mixed-'));
+      const auto = new ClaudeLocalParser('autodl', root);
+      const official = new ClaudeLocalParser('deepseek', root);
+      const autoRequest = version + '[1m]';
+      const log = (requestId: string, model: string, requestedModel?: string) => JSON.stringify({
+        type: 'assistant', timestamp: new Date().toISOString(), requestId, requestedModel, sessionId: 'mixed',
+        message: { model, usage: { input_tokens: 5, output_tokens: 9 } },
+      });
+      try {
+        const main = path.join(root, 'd--code-Git-rea2');
+        const unrelated = path.join(root, 'other');
+        await fs.mkdir(main);
+        await fs.mkdir(unrelated);
+        const file = path.join(main, 'session.jsonl');
+        await fs.writeFile(file, [
+          log('official', 'deepseek-flash', 'deepseek-flash[1m]'),
+          log('ccs', 'ccs-claude-deepseek--deepseek-flash', 'ccs-claude-deepseek--deepseek-flash[1m]'),
+          log('auto', version, autoRequest),
+          log('auto', version, autoRequest),
+          log('sameVersionOfficial', version, 'deepseek-flash[1m]'),
+          log('noRequestModel', version),
+          log('ark', 'deepseek-v4-1-flash-economy', autoRequest),
+        ].join('\n') + '\n');
+        await fs.writeFile(path.join(unrelated, 'session.jsonl'), log('unrelated', version, autoRequest));
+        expect((await auto.scanSessions()).map(entry => entry.messageId)).to.deep.equal(['auto']);
+        expect((await official.scanSessions()).map(entry => entry.messageId).sort()).to.deep.equal([
+          'ccs', 'noRequestModel', 'official', 'sameVersionOfficial', 'unrelated',
+        ]);
+        await fs.appendFile(file, log('autoLater', version, autoRequest) + '\n');
+        expect((await auto.scanSessions()).map(entry => entry.messageId).sort()).to.deep.equal(['auto', 'autoLater']);
+      } finally {
+        auto.dispose();
+        official.dispose();
+        await fs.rm(root, { recursive: true, force: true });
+      }
     });
-    try {
-      const main = path.join(root, 'd--code-Git-rea2');
-      const unrelated = path.join(root, 'other');
-      await fs.mkdir(main);
-      await fs.mkdir(unrelated);
-      const file = path.join(main, 'session.jsonl');
-      await fs.writeFile(file, [
-        log('official', 'deepseek-flash', 'deepseek-flash[1m]'),
-        log('ccs', 'ccs-claude-deepseek--deepseek-flash', 'ccs-claude-deepseek--deepseek-flash[1m]'),
-        log('auto', version, autoRequest),
-        log('auto', version, autoRequest),
-        log('sameVersionOfficial', version, 'deepseek-flash[1m]'),
-        log('noRequestModel', version),
-        log('ark', 'deepseek-v4-1-flash-economy', autoRequest),
-      ].join('\n') + '\n');
-      await fs.writeFile(path.join(unrelated, 'session.jsonl'), log('unrelated', version, autoRequest));
-      expect((await auto.scanSessions()).map(entry => entry.messageId)).to.deep.equal(['auto']);
-      expect((await official.scanSessions()).map(entry => entry.messageId).sort()).to.deep.equal([
-        'ccs', 'noRequestModel', 'official', 'sameVersionOfficial', 'unrelated',
-      ]);
-      await fs.appendFile(file, log('autoLater', version, autoRequest) + '\n');
-      expect((await auto.scanSessions()).map(entry => entry.messageId).sort()).to.deep.equal(['auto', 'autoLater']);
-    } finally {
-      auto.dispose();
-      official.dispose();
-      await fs.rm(root, { recursive: true, force: true });
-    }
-  });
+  }
 
   it('waits for final AutoDL usage instead of charging a preliminary prompt estimate', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autodl-final-usage-'));

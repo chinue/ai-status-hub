@@ -13,7 +13,7 @@ import { LocalUsageService, LocalFileIndex } from '../../services/localUsageServ
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 const AUTODL_MIXED_PROJECT = 'd--code-Git-rea2';
 const AUTODL_MIXED_PROJECT_KEY = AUTODL_MIXED_PROJECT.toLowerCase();
-const AUTODL_MIXED_MODEL = 'deepseek-v4.1-flash-1017';
+const AUTODL_MIXED_MODELS = new Set(['deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214']);
 
 interface FileState {
   mtimeMs: number;
@@ -174,11 +174,12 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
       const model = json.message.model;
       // The mixed project uses the full versioned name when requesting AutoDL.
       // Official calls can report that version while requesting the generic Flash alias.
+      const modelName = typeof model === 'string' ? model.trim().toLowerCase() : '';
       const isAutoDL = project === AUTODL_PROJECT ? isAutoDLFlash(model)
         : project === AUTODL_MIXED_PROJECT_KEY
-          && typeof model === 'string' && model.trim().toLowerCase() === AUTODL_MIXED_MODEL
+          && AUTODL_MIXED_MODELS.has(modelName)
           && typeof json.requestedModel === 'string'
-          && json.requestedModel.trim().toLowerCase().replace(/\[1m\]$/, '') === AUTODL_MIXED_MODEL;
+          && json.requestedModel.trim().toLowerCase().replace(/\[1m\]$/, '') === modelName;
       if (this.providerId === 'autodl' ? !isAutoDL : isAutoDL || resolveClaudeLogProvider(model, json.sessionId,
         this.sessionProviders, this.modelProviders, { timestamp: Date.parse(json.timestamp),
           glmVolcengineCutover: this.glmVolcengineCutover }) !== this.providerId) return null;
