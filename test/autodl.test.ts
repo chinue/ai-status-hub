@@ -63,8 +63,12 @@ describe('AutoDL', () => {
     expect(pricing.getPricing('deepseek-v4-pro').inputPerMillion).to.equal(0);
   });
 
-  for (const version of ['DeepSeek-V4.1-Flash-1017', 'DeepSeek-V4.1-Flash-1214']) {
-    it(`routes mixed project requests for ${version} by requested model`, async () => {
+  for (const [project, version] of [
+    ['d--code-Git-rea2', 'DeepSeek-V4.1-Flash-1017'],
+    ['d--code-Git-rea2', 'DeepSeek-V4.1-Flash-1214'],
+    ['d--code-Git-wz-wzopt-ds41', 'DeepSeek-V4.1-Flash-1214'],
+  ]) {
+    it(`routes ${project} requests for ${version} by requested model`, async () => {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), 'autodl-mixed-'));
       const auto = new ClaudeLocalParser('autodl', root);
       const official = new ClaudeLocalParser('deepseek', root);
@@ -74,7 +78,7 @@ describe('AutoDL', () => {
         message: { model, usage: { input_tokens: 5, output_tokens: 9 } },
       });
       try {
-        const main = path.join(root, 'd--code-Git-rea2');
+        const main = path.join(root, project);
         const unrelated = path.join(root, 'other');
         await fs.mkdir(main);
         await fs.mkdir(unrelated);
@@ -118,7 +122,7 @@ describe('AutoDL', () => {
         message: { id: 'flash', model, usage: { input_tokens: 441, output_tokens: 4, cache_read_input_tokens: 267264 } },
       }));
       for (const id of ['autodl', 'deepseek'] as const) {
-        const version = id === 'autodl' ? 'local-usage-v4' : 'local-usage-v3';
+        const version = 'local-usage-v5';
         const key = JSON.stringify([version, id, [], 365, cfg.claudeLogSessionProviders,
           cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
         await legacy.collectLocalUsage(key, async () => ({

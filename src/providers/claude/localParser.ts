@@ -1,4 +1,4 @@
-// DESIGN: v2-local-estimation-design.md
+// DESIGN: v2-local-estimation-design.md#autodl-本地统计
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 // 🔀 Provider boundary: JSONL path and format are Claude-specific.
 
@@ -11,8 +11,8 @@ import { ConfigService } from '../../config';
 import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
-const AUTODL_MIXED_PROJECT = 'd--code-Git-rea2';
-const AUTODL_MIXED_PROJECT_KEY = AUTODL_MIXED_PROJECT.toLowerCase();
+const AUTODL_MIXED_PROJECTS = ['d--code-Git-rea2', 'd--code-Git-wz-wzopt-ds41'];
+const AUTODL_MIXED_PROJECT_KEYS = new Set(AUTODL_MIXED_PROJECTS.map(name => name.toLowerCase()));
 const AUTODL_MIXED_MODELS = new Set(['deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214']);
 
 interface FileState {
@@ -62,7 +62,7 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
   ) {
     this.fileIndex = LocalUsageService.createFileIndex(
       providerId === 'autodl'
-        ? [AUTODL_PROJECT, AUTODL_MIXED_PROJECT].map(project => path.join(projectsDir, project))
+        ? [AUTODL_PROJECT, ...AUTODL_MIXED_PROJECTS].map(project => path.join(projectsDir, project))
         : [projectsDir],
       name => name.endsWith('.jsonl'), providerId === 'autodl' ? 5 : 6,
     );
@@ -172,11 +172,11 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
       }
 
       const model = json.message.model;
-      // The mixed project uses the full versioned name when requesting AutoDL.
+      // Mixed projects use the full versioned name when requesting AutoDL.
       // Official calls can report that version while requesting the generic Flash alias.
       const modelName = typeof model === 'string' ? model.trim().toLowerCase() : '';
       const isAutoDL = project === AUTODL_PROJECT ? isAutoDLFlash(model)
-        : project === AUTODL_MIXED_PROJECT_KEY
+        : AUTODL_MIXED_PROJECT_KEYS.has(project)
           && AUTODL_MIXED_MODELS.has(modelName)
           && typeof json.requestedModel === 'string'
           && json.requestedModel.trim().toLowerCase().replace(/\[1m\]$/, '') === modelName;

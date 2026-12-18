@@ -404,9 +404,9 @@ export class LocalUsageService {
       });
       if (this.sharedCache) {
         const cfg = ConfigService.getInstance();
-        // Both sides of the Flash 1214 routing change must ignore snapshots renewed by older windows.
+        // Ignore snapshots from windows that still assign wzopt-ds41 AutoDL calls to DeepSeek.
         const version = this.provider.id === 'autodl' || this.provider.id === 'deepseek'
-          ? 'local-usage-v5' : 'local-usage-v3';
+          ? 'local-usage-v6' : 'local-usage-v3';
         const key = JSON.stringify([version, this.provider.id, this.clineRoots, opts?.dataRetentionDays ?? 365,
           cfg.claudeLogSessionProviders, cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
         this.sharedUsage = await this.sharedCache.collectLocalUsage(key, collect,
