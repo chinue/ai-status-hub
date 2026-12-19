@@ -6,7 +6,8 @@ import { ConfigService } from '../config';
 import { makeT } from '../i18n';
 import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { AutoDLWebApi } from '../providers/autodl/webApi';
-import { formatAutoDLStatus, formatAutoDLTooltip, formatDeepseekTooltipSections, formatAccountBalance, formatDeepseekBilling } from '../calc';
+import { CODEX_RESET_URL } from '../providers/codex/reset';
+import { formatCodexReset, formatAutoDLStatus, formatAutoDLTooltip, formatDeepseekTooltipSections, formatAccountBalance, formatDeepseekBilling } from '../calc';
 import {
   computeUtilization, formatPercent, formatPercentPadded, formatProviderStatus, remainingQuotaColor,
   fmtHours, fmtTokens, fmtCost, fmtDateTime, fmtResetTime, fmtReportedResetTime,
@@ -327,6 +328,10 @@ export class StatusBarPresenter {
         if (q?.has7dLimit !== false) {
           parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('tooltip.window7d')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(weeklyUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(weeklyPct, 2)}</strong></td></tr>`);
           parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${weeklyResetText}</td></tr>`);
+          if (state.activeProvider === 'codex' && state.codexReset) {
+            const notice = formatCodexReset(state.codexReset, locale, Date.now());
+            if (notice) parts.push(`<tr><td colspan="3" style="padding:2px 6px;"><a href="${CODEX_RESET_URL}">${notice}</a></td></tr>`);
+          }
         }
         if (q?.monthlyUsedPct != null) {
           parts.push(`<tr><td style="padding:2px 6px;"><strong>${t(state.activeProvider === 'kimi' ? 'dashboard.kimiMonthTotal' : 'dashboard.planMonth')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.monthlyUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;"><strong>${formatPercent(q.monthlyUsedPct, 2)}</strong></td></tr>`);

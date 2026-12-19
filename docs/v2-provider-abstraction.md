@@ -696,3 +696,9 @@ startWebLoginFlow 对应按钮和命令标题改为“校正 / Calibrate”。�
 0.6.76：新增 DeepseekWebApi.getInstance，供状态栏今日费用与 Dashboard 费用曲线共享同一缓存和在途请求；缓存键仍含网站凭据、币种、日期范围。鉴权/超时/TLS/失败降级策略不变，不额外查询 amount 接口。状态栏新增查询仅在已有会话、未暂停且实例活动时进行，原余额及账号总额手动校正接口不变。
 
 0.6.81：`invalidateCostCache()` 清除已完成的官网费用结果。手动刷新后，同一范围的进行中请求继续合并，完成结果按常规期限缓存。CCS 写入 Claude 日志的 `ccs-claude-deepseek--deepseek-flash` 依据内层模型名归属和计价，原始模型名保存在用量记录中。火山命名空间和 Economy 型号继续归火山，用户显式覆盖优先。
+
+### Codex reset
+
+`fetchCodexReset` 匿名读取 https://aihot.news/codex-reset ，不带账号凭据，不跟随跳转。限制 1 MiB 和 10 秒，失败返回 null，独立于官方配额查询。
+
+watchCodexReset 每 10 分钟或到期时复查。暂停清除预告，恢复立即刷新，忽略过期请求的结果。

@@ -2839,3 +2839,7 @@ DeepseekWebApi.getInstance 供状态栏与 Dashboard 共用原有成功 60 秒�
 0.6.77：提交前检查补充会话变化边界。官网请求结束后重新读取凭据，再次核对日期/币种/生命周期；会话消失或更换时不仅丢弃旧响应，也立即用未连接/不可用状态清除原账号的悬停金额，不等待下一次状态刷新。更换后的会话由下一轮常规刷新查询。
 
 0.6.81：`aiStatusHub.refresh` 对未暂停的 DeepSeek 清除官网费用缓存并请求可见仪表盘更新，同时通过 Scheduler 刷新本地日志和 API 余额。
+
+### Codex reset
+
+KimiUsageData.codexResetText 仅供仪表盘显示，extension.ts 在启用 Codex 时启动单个监控任务，停用或退出时清理。Store 通过 CODEX_RESET 保存内存预告，不写入配额或缓存。statusBar.ts 在周额度 Reset 下追加带 AIHOT 链接的预告行，仪表盘关闭时也可使用。

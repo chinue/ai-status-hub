@@ -984,3 +984,9 @@ formatDeepseekTooltipSections(state, locale, currencySymbol) 纯函数负责 Dee
 本地 1D/7D 的总 Token = inputOther + output + cacheRead + cacheCreation，缓存仅计一次；对应蓝/绿/黄色条分别表示输入、输出和缓存读写之和。格式复用 drawBorderTable、fmtTokens、fmtNumber 和 fmtCurrency。SVG 为内存中生成的 data URI，沿用现有状态栏图形方式，不读取磁盘或网络。非有限/负数显示为缺失或省略图形；全零构成为空灰条，不产生 NaN/Infinity。官网日/周曲线数据未写入 Store，此悬停不伪造官网周期金额，详细官网金额仍在仪表盘查看。
 
 0.6.76：formatDeepseekTooltipSections 增加可选官网快照参数。仅显示匹配 UTC+8 当前日及当前币种的官网累计费用，并使用快照 fetchedAt 显示独立更新时间；缺少、失效、异常或空数据不当作零费用。快照经现有 formatDeepseekWebsiteTotal 取最后有效累计点，官网 Token/请求数没有采集因此不显示。资金进度同一表格行，图例为段落，1D/7D 条形图各为独立表格行，避免 Markdown 换行合并。
+
+### Codex reset
+
+`parseCodexReset` 只读取 AIHOT 页面 React Router 索引表中 Codex current 的 announced direct_reset，优先 estimate，缺失时读取 schedule。formatCodexReset 转换到本地时间并隐藏过期时段。预告不影响用量或窗口锚点。
+
+formatCodexReset 由状态栏和仪表盘共用，CodexReset 数据结构定义在 types.ts。

@@ -1,5 +1,25 @@
 # ChangeLog
 
+## [0.6.97] - 2026-12-19
+
+### Added
+
+- Codex 状态栏气泡在周额度重置时间下显示 AIHOT 提前重置预告。与仪表盘共享刷新，关闭仪表盘后仍可查看（`src/presenters/statusBar.ts`、`src/providers/codex/reset.ts`）。
+
+### 验证
+
+- 类型检查、596 项测试、生产编译及 VSIX 打包通过。
+
+## [0.6.96] - 2026-12-19
+
+### Added
+
+- Codex 仪表盘在周额度 Reset 下显示 AIHOT 预计提前重置时段，可点击查看来源。按本地时间显示，到期自动隐藏，不影响官方额度（`src/providers/codex/reset.ts`、`src/presenters/dashboard.ts`）。
+
+### 验证
+
+- 类型检查、595 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.6.95] - 2026-12-19
 
 ### Fixed

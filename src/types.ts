@@ -132,7 +132,10 @@ export interface EstHistoryEntry {
   weeklyStartMs: number;   // 7d window start timestamp
 }
 
+export interface CodexReset { from: number; through: number }
+
 export interface AppState {
+  codexReset?: CodexReset | null;
   quota: QuotaData | null;
   lastFetchAt: number | null;
   lastSuccessfulFetchAt: number | null;
@@ -186,6 +189,7 @@ export type Action =
   | { type: 'WINDOW_ANCHORS_SET'; payload: WindowAnchorData | null }
   | { type: 'AUTH_STATUS'; payload: AuthStatus }
   | { type: 'UI_SET_DISPLAY_MODE'; payload: DisplayMode }
+  | { type: 'CODEX_RESET'; payload: CodexReset | null }
   | { type: 'UI_SET_LANGUAGE'; payload: LanguageSetting }
   | { type: 'UI_SET_PAUSED'; payload: boolean }
   | { type: 'SET_PROVIDER'; payload: string }
@@ -245,6 +249,7 @@ export interface KimiUsageData {
   resetIn7d: number;
   resetIn5hText?: string;
   resetIn7dText?: string;
+  codexResetText?: string;
   resetInFable7dText?: string;
   limitStatus: 'allowed' | 'allowed_warning' | 'denied';
   has5hLimit?: boolean;

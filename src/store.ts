@@ -134,6 +134,8 @@ function reducer(state: AppState, action: Action): AppState {
     case 'UI_SET_DISPLAY_MODE':
       return { ...state, ui: { ...state.ui, displayMode: action.payload } };
 
+    case 'CODEX_RESET':
+      return { ...state, codexReset: action.payload };
     case 'UI_SET_LANGUAGE':
       return { ...state, ui: { ...state.ui, language: action.payload } };
 

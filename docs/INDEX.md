@@ -225,3 +225,9 @@ calc.ts 对应本地估算；deepseek/webApi.ts、base/types.ts 对应 Provider�
 0.6.75 新增 `test/deepseekTooltip.test.ts` → `v2-test-design.md#deepseek-compact-tooltip`。statusBar.ts 对应 Phase 2，calc.ts 对应本地估算，i18n.ts 对应编码规范；专用悬停仅读内存状态，不新增磁盘/网络入口。
 
 0.6.81 手动刷新涉及 extension.ts、dashboard.ts、deepseek/webApi.ts，分别同步 Phase 2、Dashboard 和 Provider 设计。CCS 模型归属和计价涉及 calc.ts，同步本地估算与 Provider 设计。回归位于 `deepseekCurrentCost.test.ts` 和 `deepseek.test.ts`。
+
+### Codex reset
+
+`src/providers/codex/reset.ts` → [公开预告](v2-provider-abstraction.md#codex-reset)，`test/codexReset.test.ts`、`test/mocks/vscode.ts` → [测试](v2-test-design.md#codex-reset)。Dashboard、calc、types、i18n 分别见仪表盘、本地估算、Phase 2 和编码规范同名小节。
+
+0.6.97 的 extension.ts、store.ts、types.ts、presenters/statusBar.ts 对应 v2-phase2-implementation.md#codex-reset。两个界面共享同一份预告。

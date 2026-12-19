@@ -56,6 +56,7 @@ export const window = {
     appendLine: () => {}, append: () => {}, clear: () => {}, show: () => {}, hide: () => {}, dispose: () => {}
   }),
   createWebviewPanel: (_viewType: string, _title: string, _showOptions?: any, _options?: any) => ({
+    onDidChangeViewState: () => ({ dispose() {} }),
     webview: { html: '', postMessage: () => {}, onDidReceiveMessage: () => ({ dispose: () => {} }) },
     visible: false,
     reveal: () => {},

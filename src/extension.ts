@@ -12,6 +12,7 @@ import { ApiHistoryService } from './services/apiHistoryService';
 import { Scheduler } from './services/scheduler';
 import { KimiAuthProvider, KIMI_MEMBERSHIP_SECRET_KEY } from './providers/kimi/auth';
 import { DeepseekAuthProvider } from './providers/deepseek/auth';
+import { watchCodexReset } from './providers/codex/reset';
 import { StatusBarPresenter } from './presenters/statusBar';
 import { DashboardPanel } from './presenters/dashboard';
 import { log, writeApiKey, deleteApiKey, deleteOAuth } from './utils';
@@ -25,6 +26,7 @@ interface ProviderRuntime {
   history: ApiHistoryService;
   scheduler: Scheduler;
   statusBar?: StatusBarPresenter;
+  stopResetWatch?: () => void;
   started: boolean;
 }
 const runtimes = new Map<string, ProviderRuntime>();
@@ -95,8 +97,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         runtime.statusBar = undefined;
       }
       const enabled = selected.includes(id) || id === activeId;
-      if (enabled && !runtime.started) runtime.scheduler.start();
-      if (!enabled && runtime.started) { runtime.scheduler.stop(); runtime.local.dispose(); }
+      if (enabled && !runtime.started) {
+        runtime.scheduler.start();
+        if (id === 'codex') runtime.stopResetWatch = watchCodexReset(store);
+      }
+      if (!enabled && runtime.started) {
+        runtime.stopResetWatch?.();
+        runtime.stopResetWatch = undefined;
+        runtime.scheduler.stop();
+        runtime.local.dispose();
+      }
       runtime.started = enabled;
     }
     DashboardPanel.updateSelection();
@@ -220,6 +230,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     { dispose: () => {
       disposed = true;
       for (const runtime of runtimes.values()) {
+        runtime.stopResetWatch?.();
         runtime.scheduler.stop();
         runtime.local.dispose();
         runtime.statusBar?.dispose();
@@ -232,6 +243,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 export async function deactivate(): Promise<void> {
   for (const runtime of runtimes.values()) {
+    runtime.stopResetWatch?.();
     runtime.scheduler.stop();
     runtime.local.dispose();
     runtime.statusBar?.dispose();

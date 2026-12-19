@@ -11,6 +11,7 @@ export function normalizeStatusBarProviders(value: unknown): string[] {
   return selected.length ? selected : ['kimi'];
 }
 import { RateLimits, UnifiedUsageEntry } from './providers/base/types';
+import type { CodexReset } from './types';
 import { makeT, Locale } from './i18n';
 
 /** Trusted inline provider marks. Codicons glyph outlines: Microsoft, CC BY 4.0; see THIRD_PARTY_NOTICES.md. */
@@ -1577,4 +1578,41 @@ export function formatDeepseekTooltipSections(state: AppState, locale: Locale, c
     parts.push('</table>', '', t('deepseek.tooltipScope'));
   }
   return parts.join('\n');
+}
+
+// React Router serializes both field names and values as table references.
+export function parseCodexReset(html: string): CodexReset | null {
+  try {
+    const payload = html.match(/window\.__reactRouterContext\.streamController\.enqueue\(("(?:[^"\\]|\\.)*")\)/)?.[1];
+    if (!payload) return null;
+    const table: unknown[] = JSON.parse(JSON.parse(payload));
+    if (!Array.isArray(table)) return null;
+    function field(obj: unknown, key: string): unknown {
+      if (!obj || typeof obj !== 'object') return undefined;
+      for (const [name, index] of Object.entries(obj)) {
+        if (name.startsWith('_') && table[Number(name.slice(1))] === key && typeof index === 'number') return table[index];
+      }
+      return undefined;
+    }
+    const data = field(field(table[0], 'loaderData'), 'codex-reset');
+    const current = field(data, 'current');
+    if (field(data, 'product') !== 'codex' || field(current, 'type') !== 'direct_reset'
+      || field(current, 'status') !== 'announced') return null;
+    const range = field(current, 'estimate') ?? field(current, 'schedule');
+    const start = field(range, 'from');
+    const end = field(range, 'through');
+    if (typeof start !== 'string' || typeof end !== 'string') return null;
+    const from = Date.parse(start), through = Date.parse(end);
+    return from <= through ? { from, through } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatCodexReset(event: CodexReset | null, locale: Locale, now: number): string {
+  if (!event || event.through <= now) return '';
+  const start = fmtDateTime(event.from).slice(5, 16);
+  const end = fmtDateTime(event.through).slice(5, 16);
+  const range = start === end ? start : start + '–' + (start.slice(0, 5) === end.slice(0, 5) ? end.slice(6) : end);
+  return makeT(locale)('codex.earlyReset').replace('{time}', range);
 }

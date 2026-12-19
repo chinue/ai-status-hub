@@ -4,6 +4,8 @@ import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { CODEX_RESET_URL } from '../providers/codex/reset';
+import { formatCodexReset } from '../calc';
 import { Store } from '../store';
 import { IAuthProvider } from '../providers/base/types';
 import { DeepseekWebApi } from '../providers/deepseek/webApi';
@@ -59,6 +61,9 @@ export class DashboardPanel {
 
     this.bindStore(store, webAuth);
 
+    this.panel.onDidChangeViewState(({ webviewPanel }) => {
+      if (webviewPanel.visible && this.store.getState().activeProvider === 'codex') this.sendUpdate(this.store.getState());
+    }, undefined, this.disposables);
     this.panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
   }
 
@@ -424,6 +429,7 @@ export class DashboardPanel {
       resetIn5h: (quota || anchors) ? Math.max(0, Math.floor((effectiveWindowReset - now) / 1000)) : 0,
       resetIn7d: (quota || anchors) ? Math.max(0, Math.floor((effectiveWeeklyReset - now) / 1000)) : 0,
       resetIn5hText: t('tooltip.nextReset') + ' ' + (quota?.percentOnly ? fmtReportedResetTime(quota.windowResetAt, now) : fmtResetTime(effectiveWindowReset, WINDOW_5H_MS, now)),
+      codexResetText: state.activeProvider === 'codex' ? formatCodexReset(state.codexReset ?? null, locale, now) : '',
       resetIn7dText: t('tooltip.nextReset') + ' ' + (quota?.percentOnly ? fmtReportedResetTime(quota.weeklyResetAt, now) : fmtResetTime(effectiveWeeklyReset, WINDOW_7D_MS, now)),
       resetInFable7dText: quota?.fableWeeklyResetAt == null
         ? undefined
@@ -774,6 +780,7 @@ export class DashboardPanel {
     .provider-list { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 6px; align-items: center; }
     .provider-choice { display: inline-flex; align-items: center; gap: 2px; padding: 2px 5px; border: 1px solid transparent; border-radius: 4px; }
     .provider-choice.active { border-color: var(--vscode-focusBorder); background: var(--vscode-button-secondaryBackground); }
+    #codex-reset { font-size: 0.85em; padding: 2px 0 0; width: fit-content; color: var(--vscode-textLink-foreground); }
     .provider-link { border: none; background: transparent; color: var(--vscode-foreground); padding: 3px; text-decoration: underline; cursor: pointer; }
     .provider-choice input { cursor: pointer; }
     .provider-link:focus-visible, .provider-choice input:focus-visible { outline: 2px solid var(--vscode-focusBorder); }
@@ -1054,6 +1061,7 @@ export class DashboardPanel {
         <span class="progress-meta" id="meta-7d"></span>
         <span class="progress-cost" id="cost-7d"></span>
       </div>
+      <a id="codex-reset" class="provider-link" href="${CODEX_RESET_URL}" target="_blank" style="display:none"></a>
     </div>
     <div class="progress-row" id="row-plan-month" style="${activeProvider === 'kimi' ? '' : 'display:none;'}">
       <div class="progress-labels"><span>${i18n(activeProvider === 'kimi' ? 'dashboard.kimiMonthTotal' : 'dashboard.planMonth')}</span><span id="lbl-plan-month">—</span></div>
@@ -1682,6 +1690,9 @@ export class DashboardPanel {
       }
       document.getElementById('badge-7d').textContent = isEstimate ? labels.estimate : '';
       document.getElementById('meta-7d').textContent = usage.resetIn7dText || '';
+      const earlyReset = document.getElementById('codex-reset');
+      earlyReset.textContent = usage.codexResetText || '';
+      earlyReset.style.display = usage.codexResetText ? 'block' : 'none';
       document.getElementById('cost-7d').textContent = labels.cost + usage.cost7dText;
 
       const quotaWarning = document.getElementById('quota-warning');
