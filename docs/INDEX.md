@@ -231,3 +231,7 @@ calc.ts 对应本地估算；deepseek/webApi.ts、base/types.ts 对应 Provider�
 `src/providers/codex/reset.ts` → [公开预告](v2-provider-abstraction.md#codex-reset)，`test/codexReset.test.ts`、`test/mocks/vscode.ts` → [测试](v2-test-design.md#codex-reset)。Dashboard、calc、types、i18n 分别见仪表盘、本地估算、Phase 2 和编码规范同名小节。
 
 0.6.97 的 extension.ts、store.ts、types.ts、presenters/statusBar.ts 对应 v2-phase2-implementation.md#codex-reset。两个界面共享同一份预告。
+
+### Codex weekly start
+
+0.6.98 的 Codex 七日统计涉及 calc.ts、localUsageService.ts（[本地估算](v2-local-estimation-design.md#codex-weekly-start)），scheduler.ts（[调度](v2-phase2-implementation.md#codex-weekly-start)），providers/base/types.ts、providers/codex/localParser.ts（[日志](v2-provider-abstraction.md#codex-weekly-start)）。codexUsage、scheduler 和 jsonlStreaming 对应[回归测试](v2-test-design.md#codex-weekly-start)。

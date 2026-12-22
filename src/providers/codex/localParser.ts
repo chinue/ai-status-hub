@@ -8,6 +8,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 import { ILocalUsageProvider, UnifiedUsageEntry, RateLimits } from '../base/types';
+import { isCodexWeeklyReset } from '../../calc';
 import { log } from '../../utils';
 
 const SESSIONS_DIR = path.join(os.homedir(), '.codex', 'sessions');
@@ -81,7 +82,14 @@ function intoTokenUsage(totals: CodexTotals): { inputOther: number; output: numb
   };
 }
 
+interface WeeklySample {
+  at: number;
+  end: number;
+  used: number;
+}
+
 interface FileState {
+  weeklySamples?: WeeklySample[];
   mtimeMs: number;
   ctimeMs?: number;
   ino?: number;
@@ -103,6 +111,7 @@ export class CodexLocalParser implements ILocalUsageProvider {
   private currentModel: string | undefined;
   private latestRateLimits: RateLimits | null = null;
   private latestRateLimitsTimestamp = 0;
+  private weeklySamples: WeeklySample[] = [];
   private readonly activeIndex: LocalFileIndex;
   private readonly archivedIndex: LocalFileIndex;
 
@@ -155,16 +164,39 @@ export class CodexLocalParser implements ILocalUsageProvider {
     // old archived files overwriting the latest value.
     // Select from per-file cached limits so unchanged files never need a second parse.
     const files = await this.scanDir(this.sessionsDir);
+    const samples: WeeklySample[] = [];
+    const now = Date.now();
     let latest: RateLimits | null = null, timestamp = 0;
     for (const filePath of files) {
       const state = await this.updateFileState(filePath);
+      for (const sample of state.weeklySamples ?? []) {
+        if (sample.end > now && sample.at <= now) samples.push(sample);
+      }
       const ts = state.rateLimitsTimestamp ?? 0;
       if (state.rateLimits && (ts > timestamp || (ts === timestamp && this.isRateLimitsNewer(state.rateLimits, latest)))) {
         latest = state.rateLimits;
         timestamp = ts;
       }
     }
-    return latest;
+    const end = latest && this.weeklyWindow(latest)?.resets_at;
+    if (!end) return latest;
+    let previous: WeeklySample | undefined;
+    let observed: number | undefined;
+    let before: number | undefined;
+    for (const sample of samples.sort((a, b) => a.at - b.at)) {
+      if (sample.end !== end * 1000) continue;
+      if (previous && sample.at > previous.at && isCodexWeeklyReset(previous.used, sample.used)) {
+        before = previous.at;
+        observed = sample.at;
+      }
+      previous = sample;
+    }
+    return observed === undefined ? latest : { ...latest, weeklyResetObservedAtMs: observed, weeklyBeforeResetAtMs: before };
+  }
+
+  private weeklyWindow(limits: RateLimits) {
+    return [limits.primary, limits.secondary].find(w => w?.window_minutes === 10080)
+      ?? (limits.secondary?.window_minutes == null ? limits.secondary : undefined);
   }
 
   private async enumerateJsonlFiles(): Promise<string[]> {
@@ -210,6 +242,7 @@ export class CodexLocalParser implements ILocalUsageProvider {
       entries: append ? existing.entries.concat(parsed.entries) : parsed.entries,
       lineCount: (append ? existing.lineCount : 0) + parsed.lineCount, lastTotals: parsed.lastTotals,
       lastUsageTotals: parsed.lastUsageTotals, model: this.currentModel, endsWithNewline: parsed.endsWithNewline,
+      weeklySamples: this.weeklySamples,
       rateLimits: this.latestRateLimits, rateLimitsTimestamp: this.latestRateLimitsTimestamp,
       checkpoint: await LocalUsageService.jsonlCheckpoint(filePath, stat.size) };
     this.fileStates.set(filePath, fileState);
@@ -220,6 +253,7 @@ export class CodexLocalParser implements ILocalUsageProvider {
     const entries: UnifiedUsageEntry[] = [];
     let previousTotals = previous?.lastTotals, lastTotals = previous?.lastUsageTotals;
     this.currentModel = previous?.model;
+    this.weeklySamples = previous?.weeklySamples?.slice() ?? [];
     this.latestRateLimits = previous?.rateLimits ?? null;
     this.latestRateLimitsTimestamp = previous?.rateLimitsTimestamp ?? 0;
     const result = await LocalUsageService.readJsonl(filePath, line => {
@@ -286,7 +320,19 @@ export class CodexLocalParser implements ILocalUsageProvider {
       const rateLimits = payload.rate_limits ?? payload.info?.rate_limits ?? json.rate_limits;
       if (rateLimits) {
         const normalized = this.normalizeRateLimits(rateLimits);
-        const ts = this.parseTimestamp(json.timestamp) ?? fileMtimeMs;
+        const recordedAt = this.parseTimestamp(json.timestamp);
+        const ts = recordedAt ?? fileMtimeMs;
+        const weekly = this.weeklyWindow(normalized);
+        const rawWeekly = weekly === normalized.primary ? rateLimits.primary : rateLimits.secondary;
+        const end = (weekly?.resets_at ?? 0) * 1000;
+        const last = this.weeklySamples[this.weeklySamples.length - 1];
+        if (recordedAt != null && weekly && end > Date.now() && ts < end && ts >= end - 604800000
+          && rawWeekly?.used_percent != null && String(rawWeekly.used_percent).trim() !== ''
+          && Number(rawWeekly.used_percent) === weekly.used_percent && weekly.used_percent >= 0 && weekly.used_percent <= 100
+          && (!rateLimits.limit_id || rateLimits.limit_id === 'codex')
+          && (last?.end !== end || last.used !== weekly.used_percent)) {
+          this.weeklySamples.push({ at: ts, end, used: weekly.used_percent });
+        }
         // Prefer the record with the largest timestamp; same timestamp → larger resets_at wins.
         if (ts > this.latestRateLimitsTimestamp ||
             (ts === this.latestRateLimitsTimestamp && this.isRateLimitsNewer(normalized, this.latestRateLimits))) {

@@ -14,6 +14,22 @@ describe('Bounded JSONL reading', () => {
   let root: string;
   beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'bounded-jsonl-')); });
   afterEach(() => { sinon.restore(); fs.rmSync(root, { recursive: true, force: true }); });
+  it('recovers a Codex early reset across sessions and incremental reads', async () => {
+    const now = Date.now();
+    const row = (ts: number, used: number) => JSON.stringify({ type: 'event_msg', timestamp: new Date(ts).toISOString(),
+      payload: { type: 'token_count', rate_limits: { secondary: { used_percent: used, window_minutes: 10080,
+        resets_at: Math.floor(now / 1000) + 86400 } } } }) + '\n';
+    fs.writeFileSync(path.join(root, 'a.jsonl'), row(now - 5000, 76));
+    const file = path.join(root, 'b.jsonl');
+    fs.writeFileSync(file, row(now - 4000, 1) + row(now - 3000, 20));
+    const parser = new CodexLocalParser(root);
+    try {
+      expect(await parser.getRateLimits()).to.have.property('weeklyResetObservedAtMs', now - 4000);
+      fs.appendFileSync(file, row(now - 2000, 0) + row(now - 1000, 0));
+      expect(await parser.getRateLimits()).to.have.property('weeklyResetObservedAtMs', now - 2000);
+    } finally { parser.dispose(); }
+  });
+
   it('streams UTF-8, CRLF, chunk boundaries and a final line without a newline', async () => {
     const file = path.join(root, 'lines.jsonl');
     const values = ['start!', '中'.repeat(24000), 'tail'];

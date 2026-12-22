@@ -49,6 +49,7 @@ export interface LocalFileIndex {
 
 interface LocalUsageOptions {
   cycleStartMs?: number;
+  weeklyStartMs?: number;
   weeklyResetAtMs?: number;
   windowResetAtMs?: number;
   dataRetentionDays?: number;
@@ -429,7 +430,8 @@ export class LocalUsageService {
     // GLM credits recover per request after five hours, not as a fixed reset bucket.
     const window5hStart = calendar ? calendar.dayStart : this.provider.id === 'glm' ? now - 5 * 3600 * 1000
       : opts?.windowResetAtMs ? opts.windowResetAtMs - 5 * 3600 * 1000 : day24hAgo;
-    const window7dStart = calendar ? calendar.weekStart : opts?.weeklyResetAtMs ? opts.weeklyResetAtMs - 7 * 24 * 3600 * 1000 : now - 7 * 24 * 3600 * 1000;
+    const window7dStart = calendar?.weekStart ?? opts?.weeklyStartMs
+      ?? ((opts?.weeklyResetAtMs || now) - 7 * 24 * 3600 * 1000);
     const cycleStart = opts?.cycleStartMs ?? window7dStart;
 
     const entries: UsageEntry[] = [];

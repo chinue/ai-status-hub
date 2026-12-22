@@ -13,6 +13,7 @@ import {
   deepseekCalendarWindows,
   usesDailyCostWindows,
   codexRateLimitsToQuota,
+  codexWeeklyStart,
   createLinearEstimator,
   ILinearEstimator,
   resolveResetTime,
@@ -236,6 +237,7 @@ export class Scheduler {
 
     const anchors = this.stateWindowAnchors(Date.now());
     const localUsage = await this.localUsageService.getLocalUsage({
+      ...(anchors.providerId === 'codex' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
       weeklyResetAtMs: anchors.window7dResetAtMs,
       windowResetAtMs: anchors.window5hResetAtMs,
       dataRetentionDays: this.config.dataRetentionDays,
@@ -396,6 +398,7 @@ export class Scheduler {
     const anchors = await this.resolveWindowAnchorsFromFallbackChain(now, generation);
     if (generation !== this.generation) return;
     const localUsageFallback = await this.localUsageService.getLocalUsage({
+      ...(anchors.providerId === 'codex' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
       weeklyResetAtMs: anchors.window7dResetAtMs,
       windowResetAtMs: anchors.window5hResetAtMs,
       dataRetentionDays: this.config.dataRetentionDays,
@@ -517,7 +520,7 @@ export class Scheduler {
     if (quotaData && !hasOfficialQuota) {
       // Local rate_limits are temporary fallback only; do NOT persist to cache
       // because they can be severely stale (e.g. other devices, old sessions).
-      await this.processQuotaData(quotaData, now, 'local-only', false, undefined, generation);
+      await this.processQuotaData(quotaData, now, 'local-only', false, undefined, generation, rateLimits);
       if (generation !== this.generation) return;
       this.store.dispatch({ type: 'LOADING_END' });
       return;
@@ -564,6 +567,7 @@ export class Scheduler {
     persistToCache: boolean = true,
     anchorOverride?: WindowAnchorData,
     generation = this.generation,
+    limits?: RateLimits | null,
   ): Promise<void> {
     const oldQuota = this.store.getState().quota;
     const providerId = this.currentProviderId();
@@ -609,9 +613,21 @@ export class Scheduler {
       now,
       source === 'api' ? 'api' : 'fallback',
     );
+    if (providerId === 'codex' && quotaData.weeklyLimit > 0 && quotaData.weeklyResetAt > now) {
+      if (source === 'api') {
+        try {
+          limits = await this.localUsageService.getRateLimits();
+        } catch (err) {
+          log('Codex weekly reset history unavailable: ' + String(err));
+        }
+        if (generation !== this.generation) return;
+      }
+      anchors.window7dStartMs = codexWeeklyStart(this.store.getState(), quotaData, limits, now, source === 'api');
+    }
     this.store.dispatch({ type: 'WINDOW_ANCHORS_SET', payload: anchors });
 
     const localUsage = await this.localUsageService.getLocalUsage({
+      ...(anchors.providerId === 'codex' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
       weeklyResetAtMs: anchors.window7dResetAtMs,
       windowResetAtMs: anchors.window5hResetAtMs,
       dataRetentionDays: this.config.dataRetentionDays,

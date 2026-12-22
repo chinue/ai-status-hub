@@ -1,5 +1,15 @@
 # ChangeLog
 
+## [0.6.98] - 2026-12-22
+
+### Fixed
+
+- Codex 使用重置卡或系统提前重置后，从最近一次检测到重置的时间累计七日请求、Token 和费用。仪表盘和状态栏共用起点，保留官方下次重置时间（`src/calc.ts`、`src/providers/codex/localParser.ts`、`src/services/scheduler.ts`、`src/services/localUsageService.ts`）。
+
+### 验证
+
+- 类型检查、600 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.6.97] - 2026-12-19
 
 ### Added

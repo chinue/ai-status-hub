@@ -813,6 +813,38 @@ export function remainingQuotaColor(remainingPct: number, colors: readonly strin
   return colors[used < 20 ? 0 : used < 40 ? 1 : used < 60 ? 2 : used < 80 ? 3 : 4];
 }
 
+// A small quota correction alone is insufficient evidence of a reset.
+export function isCodexWeeklyReset(before: number, after: number): boolean {
+  return before > 0 && after >= 0 && (after === 0 || (before - after >= 2 && after <= before / 2));
+}
+
+/** Keep the official deadline independent from an observed early reset. */
+export function codexWeeklyStart(state: AppState, quota: QuotaData, limits: RateLimits | null | undefined,
+  now: number, official: boolean): number {
+  const end = quota.weeklyResetAt;
+  const sameWeek = (deadline: number) => Math.abs(deadline - end) <= 60_000;
+  let start = Math.round(end - 7 * 86400000);
+  const saved = state.windowAnchors;
+  if (saved?.providerId === 'codex' && saved.window7dStartMs <= now && sameWeek(saved.window7dResetAtMs)) {
+    start = Math.max(start, saved.window7dStartMs);
+  }
+
+  // An API reset between the two log samples already accounts for this drop.
+  const observed = limits?.weeklyResetObservedAtMs;
+  if (limits && observed != null && observed > start && observed <= now
+    && (limits.weeklyBeforeResetAtMs ?? start) >= start
+    && sameWeek(codexRateLimitsToQuota(limits, now).weeklyResetAt)) {
+    start = observed;
+  }
+  const old = state.quota;
+  if (official && old && state.dataSource !== 'local-only' && old.weeklyResetAt > now
+    && sameWeek(old.weeklyResetAt) && isCodexWeeklyReset(old.weeklyUsedPct, quota.weeklyUsedPct)
+    && start <= (state.lastSuccessfulFetchAt ?? now)) {
+    return now;
+  }
+  return start;
+}
+
 /** Resolve Codex windows by duration; primary is weekly on current Pro plans. */
 export function codexRateLimitsToQuota(limits: RateLimits, now: number): QuotaData {
   const windows = [limits.primary, limits.secondary];

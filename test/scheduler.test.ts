@@ -326,6 +326,52 @@ describe('Scheduler', () => {
     expect(store.getState().dataSource).to.equal('no-data');
   });
 
+  it('uses the first reset observation without moving it on delayed logs or small corrections', async () => {
+    const local = LocalUsageService.getInstance();
+    sinon.stub(local, 'getLocalUsage').resolves(makeLocalUsage());
+    sinon.stub(cache, 'write').resolves();
+    const limits = sinon.stub(local, 'getRateLimits');
+    const update = async (time: number, used: number, before?: number, after?: number) => {
+      clock.setSystemTime(time);
+      const primary = { used_percent: used, window_minutes: 10080, resets_at: 604800 };
+      limits.resolves({ primary, weeklyResetObservedAtMs: after, weeklyBeforeResetAtMs: before });
+      await (scheduler as any).processQuotaData(codexRateLimitsToQuota({ primary }, time), time, 'api');
+      return store.getState().windowAnchors!.window7dStartMs;
+    };
+    expect(await update(1000, 51)).to.equal(0);
+    expect(await update(2000, 50)).to.equal(0);
+    expect(await update(3000, 0)).to.equal(3000);
+    expect(await update(5000, 1, 2000, 4000)).to.equal(3000);
+    expect(await update(6000, 75, 2000, 4000)).to.equal(3000);
+    expect(await update(8000, 1, 6000, 7000)).to.equal(7000);
+  });
+
+  it('keeps the latest early reset through refresh and restart', async () => {
+    const local = LocalUsageService.getInstance();
+    const usage = sinon.stub(local, 'getLocalUsage').resolves(makeLocalUsage());
+    sinon.stub(cache, 'write').resolves();
+    const update = async (time: number, used: number, end = 604800) => {
+      clock.setSystemTime(time);
+      const quota = codexRateLimitsToQuota({ primary: { used_percent: used, window_minutes: 10080, resets_at: end } }, time);
+      await (scheduler as any).processQuotaData(quota, time, 'api');
+    };
+    await update(1000, 80);
+    await update(2000, 0);
+    await update(3000, 45);
+    await (scheduler as any).doShortTick();
+    expect(usage.lastCall.args[0]).to.include({ weeklyStartMs: 2000, weeklyResetAtMs: 604800000 });
+    await update(4000, 0);
+    const saved = (cache.writeWindowAnchors as sinon.SinonStub).lastCall.args[1];
+    (cache.readWindowAnchors as sinon.SinonStub).resolves(saved);
+    store = new Store();
+    scheduler = new Scheduler(store, auth, api, cache, local);
+    await (scheduler as any).publishLocalUsage(5000);
+    await update(6000, 5);
+    expect(store.getState().windowAnchors!.window7dStartMs).to.equal(4000);
+    await update(604801000, 0, 1209600);
+    expect(store.getState().windowAnchors!.window7dStartMs).to.equal(604800000);
+  });
+
   it('keeps an official early reset after short ticks and stale local fallback', async () => {
     const local = LocalUsageService.getInstance();
     sinon.stub(local, 'getLocalUsage').resolves({

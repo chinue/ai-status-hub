@@ -1050,3 +1050,7 @@ test/deepseekCalendar.test.ts 先红后绿覆盖 UTC+8 午夜、跨年边界、�
 codexReset.test.ts 覆盖预告索引解析、双语显示、到期隐藏、重置卡过滤、已完成事件和损坏页面。VS Code mock 支持面板可见性事件注册。
 
 模拟时钟验证未打开仪表盘时周额度气泡的预告位置、链接、暂停恢复与停止轮询。
+
+### Codex weekly start
+
+codexUsage.test.ts 验证边界请求、Token、费用和五小时隔离。jsonlStreaming.test.ts 验证跨会话及追加日志。scheduler.test.ts 验证重复重置、延迟日志、小幅修正、短刷新、重启缓存与正常换周。

@@ -990,3 +990,7 @@ formatDeepseekTooltipSections(state, locale, currencySymbol) 纯函数负责 Dee
 `parseCodexReset` 只读取 AIHOT 页面 React Router 索引表中 Codex current 的 announced direct_reset，优先 estimate，缺失时读取 schedule。formatCodexReset 转换到本地时间并隐藏过期时段。预告不影响用量或窗口锚点。
 
 formatCodexReset 由状态栏和仪表盘共用，CodexReset 数据结构定义在 types.ts。
+
+### Codex weekly start
+
+codexWeeklyStart 优先沿用本周已确认的起点。相同周截止时间内，已用比例从正数降到零，或下降至少两个百分点且剩下原已用比例的一半及以下时，推定发生了提前重置。日志与官方截止时间允许相差一分钟。以首次观察到变化的时间近似重置时刻，AIHOT 预告不参与计算。LocalUsageService 从 weeklyStartMs 开始累计七日和本周期的请求、Token 与费用，包含边界记录。今日和五小时统计独立。

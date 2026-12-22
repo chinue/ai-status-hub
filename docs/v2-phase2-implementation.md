@@ -2843,3 +2843,7 @@ DeepseekWebApi.getInstance 供状态栏与 Dashboard 共用原有成功 60 秒�
 ### Codex reset
 
 KimiUsageData.codexResetText 仅供仪表盘显示，extension.ts 在启用 Codex 时启动单个监控任务，停用或退出时清理。Store 通过 CODEX_RESET 保存内存预告，不写入配额或缓存。statusBar.ts 在周额度 Reset 下追加带 AIHOT 链接的预告行，仪表盘关闭时也可使用。
+
+### Codex weekly start
+
+Codex 长刷新将会话日志和官方周额度变化合并。日志已经记录重置时优先用日志时间，接口先确认时后到的同一次日志不再推迟起点。window7dStartMs 与官方 window7dResetAtMs 分开缓存。短刷新、启动缓存和仪表盘共用起点，新周按新截止时间重新推算。

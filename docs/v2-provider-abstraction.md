@@ -702,3 +702,7 @@ startWebLoginFlow 对应按钮和命令标题改为“校正 / Calibrate”。�
 `fetchCodexReset` 匿名读取 https://aihot.news/codex-reset ，不带账号凭据，不跟随跳转。限制 1 MiB 和 10 秒，失败返回 null，独立于官方配额查询。
 
 watchCodexReset 每 10 分钟或到期时复查。暂停清除预告，恢复立即刷新，忽略过期请求的结果。
+
+### Codex weekly start
+
+CodexLocalParser 在增量解析时保留未到期的周额度变化样本，按时间合并活跃会话，识别同一截止时间内最近一次重置。RateLimits 可携带重置前后的样本时间 weeklyBeforeResetAtMs 和 weeklyResetObservedAtMs。缺失事件时间的记录不参与推断。

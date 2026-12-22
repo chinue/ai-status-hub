@@ -104,6 +104,9 @@ export interface IQuotaApiProvider {
 }
 
 export interface RateLimits {
+  /** First observation after a Codex weekly reset within the same deadline. */
+  weeklyResetObservedAtMs?: number;
+  weeklyBeforeResetAtMs?: number;
   primary?: {
     used_percent: number;
     window_minutes?: number;

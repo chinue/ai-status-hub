@@ -13,6 +13,19 @@ import { Store, defaultState } from '../src/store';
 describe('Codex weekly-only usage', () => {
   const now = Date.now();
   const weekly = { used_percent: 15, window_minutes: 10080, resets_at: (now + 86400000) / 1000 };
+  it('includes the first post-reset request in Codex weekly totals', async () => {
+    const service = new LocalUsageService();
+    service.setProvider({ id: 'codex', pricing: new CodexPricingProvider(), localUsage: {
+      scanSessions: async () => [now - 1001, now - 1000].map(timestamp => ({
+        timestamp, inputOther: 100, output: 20, inputCacheRead: 10, inputCacheCreation: 0, messageId: String(timestamp),
+      })),
+    } } as any);
+    const usage = await service.getLocalUsage({ weeklyStartMs: now - 1000, weeklyResetAtMs: now + 86400000 });
+    expect(usage.requests7d).to.equal(1);
+    expect(usage.tokensIn7d).to.equal(100);
+    expect(usage.cost7d).to.equal(usage.costThisCycle).and.to.be.greaterThan(0);
+    expect(usage.requests5h).to.equal(2);
+  });
   it('maps a primary weekly window without inventing a five-hour limit', () => {
     const q = codexRateLimitsToQuota({ primary: weekly }, now);
     expect(q.weeklyUsedPct).to.equal(15);
