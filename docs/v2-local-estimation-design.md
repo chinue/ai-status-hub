@@ -994,3 +994,7 @@ formatCodexReset 由状态栏和仪表盘共用，CodexReset 数据结构定义�
 ### Codex weekly start
 
 codexWeeklyStart 优先沿用本周已确认的起点。相同周截止时间内，已用比例从正数降到零，或下降至少两个百分点且剩下原已用比例的一半及以下时，推定发生了提前重置。日志与官方截止时间允许相差一分钟。以首次观察到变化的时间近似重置时刻，AIHOT 预告不参与计算。LocalUsageService 从 weeklyStartMs 开始累计七日和本周期的请求、Token 与费用，包含边界记录。今日和五小时统计独立。
+
+## Kimi K3.2 Flash 与周额度（0.6.99）
+
+Kimi Code 的 kimi-code/k3.2-flash 和 Claude 日志中的 k3.2-flash 均归入 Kimi。计价先匹配 k3_2Flash，再回退到 K3。月度方案缺少有效 limit_7d 时，parseKimiQuota 将 has7dLimit 设为 false，状态栏与仪表盘隐藏官方周额度，本地七日统计不受影响。

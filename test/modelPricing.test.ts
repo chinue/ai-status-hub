@@ -2,7 +2,7 @@ import { expect } from 'chai';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
 import { ConfigService } from '../src/config';
-import { pricingModelKey } from '../src/calc';
+import { claudeLogProvider, pricingModelKey } from '../src/calc';
 import { ClaudePricingProvider } from '../src/providers/claude/pricing';
 import { CodexPricingProvider } from '../src/providers/codex/pricing';
 import { KimiPricingProvider, kimiModelFamily } from '../src/providers/kimi/pricing';
@@ -35,6 +35,7 @@ const cases: Array<[string, string, string, number[]]> = [
   ['codex', 'gpt-6-luna', 'gpt6Luna', [0.1, 0.5, 0.01, 0.125]],
   ['codex', 'gpt-5.6-sol', 'gpt5_6Sol', [5, 30, 0.5, 6.25]],
   ['codex', 'gpt-5.6', 'gpt5_6Sol', [5, 30, 0.5, 6.25]],
+  ['kimi', 'kimi-k3.2-flash', 'k3_2Flash', [2, 8, 0.04, 2]],
   ['kimi', 'kimi-k3.1-pro', 'k3_1Pro', [13, 68, 1.3, 13]],
   ['kimi', 'kimi-k3.1-pro-highspeed', 'k3_1ProHighspeed', [26, 136, 1.3, 26]],
   ['kimi', 'kimi-k2.7-code', 'k2_7Code', [6.5, 27, 1.3, 6.5]],
@@ -70,6 +71,10 @@ describe('official model pricing', () => {
     });
   }
 
+  it('routes bare K3.2 Flash logs to Kimi', () => {
+    expect(claudeLogProvider('k3.2-flash')).to.equal('kimi');
+  });
+
   it('supports display names, provider prefixes, snapshots and version boundaries', () => {
     for (const [name, key] of [
       ['Claude Sonnet 5.5', 'claudeSonnet5_5'], ['claude-haiku-5-5-20261001', 'claudeHaiku5_5'],
@@ -80,6 +85,8 @@ describe('official model pricing', () => {
       ['GPT-6.3 Astra', 'gpt6_3Astra'], ['gpt-6.3', 'gpt6_3Astra'],
       ['openai/gpt-6-3-astra-20261214', 'gpt6_3Astra'], ['gpt-6.30-astra', 'gpt6Astra'],
       ['Claude Fable 5.1', 'claudeFable5_1'], ['GPT-6.1 Sol', 'gpt6_1Sol'],
+      ['kimi-code/k3.2-flash', 'k3_2Flash'], ['Kimi K3.2 Flash', 'k3_2Flash'],
+      ['k3-2-flash-20261222', 'k3_2Flash'], ['kimi-k3.2-flashback', 'k3'],
       ['kimi-code/k3.1-pro-highspeed', 'k3_1ProHighspeed'], ['kimi-code/k2.7-code', 'k2_7Code'],
       ['claude-opus-5-50', 'claudeOpus'], ['claude-sonnet-5-50', 'claudeSonnet'],
     ]) expect(pricingModelKey(name)).to.equal(key);

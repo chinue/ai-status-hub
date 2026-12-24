@@ -2,7 +2,7 @@
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
   "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, and Cursor",
-  "version": "0.6.98",
+  "version": "0.6.99",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -986,6 +986,30 @@
           "minimum": 0,
           "order": 163,
           "description": "Claude Haiku 5.5 (<=100K input) cache-write (default TTL) token price per million (USD). / Claude Haiku 5.5 (<=100K input) 每百万 缓存写入（默认 TTL） token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.kimi.models.k3_2Flash.inputPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "Kimi K3.2 Flash input token price per million (CNY). / Kimi K3.2 Flash 每百万 输入 token 价格（CNY）。"
+        },
+        "aiStatusHub.pricing.kimi.models.k3_2Flash.outputPerMillion": {
+          "type": "number",
+          "default": 8,
+          "minimum": 0,
+          "description": "Kimi K3.2 Flash output token price per million (CNY). / Kimi K3.2 Flash 每百万 输出 token 价格（CNY）。"
+        },
+        "aiStatusHub.pricing.kimi.models.k3_2Flash.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.04,
+          "minimum": 0,
+          "description": "Kimi K3.2 Flash cache-read token price per million (CNY). / Kimi K3.2 Flash 每百万 缓存命中 token 价格（CNY）。"
+        },
+        "aiStatusHub.pricing.kimi.models.k3_2Flash.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "Kimi K3.2 Flash cache-write (default TTL) token price per million (CNY). / Kimi K3.2 Flash 每百万 缓存写入（默认 TTL） token 价格（CNY）。"
         },
         "aiStatusHub.pricing.kimi.models.k3_1Pro.inputPerMillion": {
           "type": "number",

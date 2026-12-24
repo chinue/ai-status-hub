@@ -280,6 +280,7 @@ export interface IPricingProvider {
 
 | 模型 | 配置键 | 输入 | 输出 | 缓存命中 | 缓存写入/创建 |
 |---|---|---:|---:|---:|---:|
+| K3.2 Flash（2026-12-24） | k3_2Flash | 2 | 8 | 0.04 | 2 |
 | K3.1 Pro | k3_1Pro | 13 | 68 | 1.3 | 13 |
 | K3.1 Pro Highspeed | k3_1ProHighspeed | 26 | 136 | 1.3 | 26 |
 | K3 | k3 | 20 | 100 | 2 | 20 |
@@ -595,7 +596,7 @@ VolcengineApiProvider 对每个配额请求显式创建 https.Agent({ rejectUnau
 
 0.6.30：继续调用 https://api.kimi.com/coding/v1/usages，复用现有 OAuth/API Key，不增加浏览器抓取或其他凭据。根据[官方 managed-usage 源码](https://github.com/MoonshotAI/kimi-code/blob/main/packages/oauth/src/managed-usage.ts)解析 usages.limit_5h、limit_7d、limit_month_total、limit_month_code 的 used_ratio / reset_time，比例乘 100。月总池为会员共享额度，Code 月池为独立字段，不能与加油包 boosterWallet 的月消费上限混用。
 
-parseKimiQuota 位于 calc.ts。旧 usage / limits 格式保留，5 小时按窗口时长匹配而非固定取第一项；仅旧格式缺少 window 元数据且只有一个 limits 条目时沿用旧单项。旧的绝对 count 优先于并存 ratio，remaining 可推算 used；goods_version=2 未返回 limit_7d 时不制造周限额。仅返回月额度也可作为有效快照；缺失或非法月字段保持 undefined，零值有效，显示封顶 100%。月重置直接采用服务端时间，不按自然月或固定 30 天推算。
+parseKimiQuota 位于 calc.ts。旧 usage / limits 格式保留，5 小时按窗口时长匹配而非固定取第一项；仅旧格式缺少 window 元数据且只有一个 limits 条目时沿用旧单项。旧的绝对 count 优先于并存 ratio，remaining 可推算 used；当 goods_version 为 2 或存在有效月池时，仅在 limit_7d 有效时识别周限额。2026-12-24 实测响应省略 goods_version，仍带有未标周期的 usage，不能据此推断周限额。详见 [Kimi 会员体系介绍](https://www.kimi.com/help/membership/membership-overview)。仅返回月额度也可作为有效快照；缺失或非法月字段保持 undefined，零值有效，显示封顶 100%。月重置直接采用服务端时间，不按自然月或固定 30 天推算。
 
 UnifiedQuota / QuotaData 新增 monthlyCodeUsedPct / monthlyCodeResetAt，与已有 monthlyUsedPct / monthlyResetAt 分开。原生只返回比率的窗口标记 percentOnly，避免显示虚假的 /100 请求总量。HTTP、网络、JSON/结构错误采用双语固定提示，不回显底层异常；30 秒超时，禁止重定向、显式 TLS 校验并 finally 销毁 Agent。缺少有效窗口时不以成功零额度覆盖旧快照。
 

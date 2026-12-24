@@ -9,6 +9,9 @@ const CNY: Currency = { code: 'CNY', symbol: '¥' };
 
 // Official prices (CNY per 1M tokens). k3: Kimi Open Platform, published 2026-07-16.
 export const DEFAULT_KIMI_PRICING = {
+  k3_2Flash: {
+    inputPerMillion: 2, outputPerMillion: 8, cacheReadPerMillion: 0.04, cacheCreatePerMillion: 2,
+  },
   k3_1Pro: {
     inputPerMillion: 13, outputPerMillion: 68, cacheReadPerMillion: 1.3, cacheCreatePerMillion: 13,
   },

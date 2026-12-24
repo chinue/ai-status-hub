@@ -231,6 +231,7 @@ export function pricingModelKey(modelName: string, providerId?: string): string 
   if (/haiku[\s._-]*5[\s._-]+5(?!\d)/.test(m)) { return 'claudeHaiku5_5'; }
   if (m.includes('haiku')) { return 'claudeHaiku'; }
   // Kimi family
+  if (/k3[\s._-]+2[\s._-]+flash(?:$|[^a-z0-9])/.test(m)) return 'k3_2Flash';
   if (/k3[\s._-]+1[\s._-]+pro(?:$|[^a-z0-9])/.test(m)) {
     return m.includes('highspeed') ? 'k3_1ProHighspeed' : 'k3_1Pro';
   }
@@ -1016,7 +1017,7 @@ export function claudeLogProvider(model: unknown): ClaudeLogProviderId {
   if (/^deepseek[._-]v4[._-]1[._-]flash[._-]economy(?:$|[-_])/.test(modelName)) return 'volcengine';
   if (parts.includes('deepseek') || /^deepseek(?:[-_.]|$)/.test(modelName)) return 'deepseek';
   if (parts.some(part => /^(kimi|moonshot)(?:[-_.]|$)/.test(part) || part === 'moonshotai')) return 'kimi';
-  if (/^k3[._-]1[._-]pro(?:$|[-_.\[])/.test(parts[parts.length - 1])) return 'kimi';
+  if (/^k3[._-](?:1[._-]pro|2[._-]flash)(?:$|[-_.\[])/.test(parts[parts.length - 1])) return 'kimi';
   if (/^glm(?:[-_.]|$)/.test(parts[parts.length - 1])) return 'glm';
   return 'claude';
 }
@@ -1291,11 +1292,12 @@ export function parseKimiQuota(value: unknown): QuotaData | null {
   }) ?? (windows.length === 1 && windows[0]?.window == null ? windows[0] : undefined);
   const usages = raw.usages;
   const short = legacy(shortRow?.detail) ?? ratio(usages?.limit_5h);
-  // New plans have no weekly cap. Older count fields stay authoritative when both formats coexist.
-  const legacyWeekly = raw.goods_version !== 2 || usages?.limit_7d != null ? legacy(raw.usage) : null;
-  const weekly = legacyWeekly ?? ratio(usages?.limit_7d);
   const monthly = ratio(usages?.limit_month_total);
   const codeMonth = ratio(usages?.limit_month_code);
+  // Monthly plans can retain an unlabelled usage count even without goods_version.
+  const weeklyRatio = ratio(usages?.limit_7d);
+  const monthlyPlan = Number(raw.goods_version) === 2 || monthly !== null || codeMonth !== null;
+  const weekly = monthlyPlan && !weeklyRatio ? null : legacy(raw.usage) ?? weeklyRatio;
   if (!short && !weekly && !monthly && !codeMonth) return null;
   return {
     percentOnly: !!(short?.normalized || weekly?.normalized || (!short && !weekly)),

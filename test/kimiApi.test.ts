@@ -23,6 +23,14 @@ describe('Kimi monthly usage', () => {
       has5hLimit: true, has7dLimit: false, percentOnly: true });
   });
 
+  it('ignores the unlabelled legacy count in unversioned monthly Kimi responses', () => {
+    const payload = { usages: modern().usages, usage: { limit: '100', remaining: '80', resetTime: reset },
+      limits: [{ window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' }, detail: { limit: '80', remaining: '60' } }] };
+    const quota = parseKimiQuota(payload)!;
+    expect(quota).to.include({ has7dLimit: false, weeklyLimit: 0, weeklyResetAt: 0,
+      has5hLimit: true, windowUsedPct: 25, monthlyUsedPct: 42, monthlyCodeUsedPct: 18 });
+  });
+
   it('preserves legacy counts and finds the five-hour window by duration rather than position', () => {
     const payload = { usage: { limit: '100', used: '25', resetTime: reset }, limits: [
       { window: { duration: 10080, timeUnit: 'TIME_UNIT_MINUTE' }, detail: { limit: '100', used: '25' } },

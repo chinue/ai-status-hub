@@ -1054,3 +1054,7 @@ codexReset.test.ts 覆盖预告索引解析、双语显示、到期隐藏、重�
 ### Codex weekly start
 
 codexUsage.test.ts 验证边界请求、Token、费用和五小时隔离。jsonlStreaming.test.ts 验证跨会话及追加日志。scheduler.test.ts 验证重复重置、延迟日志、小幅修正、短刷新、重启缓存与正常换周。
+
+## Kimi K3.2 Flash 与周额度（0.6.99）
+
+modelPricing.test.ts 覆盖 K3.2 Flash 的模型别名、日志归属、配置默认价和成本。kimiApi.test.ts 使用模拟数据复现无 goods_version 且含旧 usage 的月度响应，验证保留 5 小时和两个月度字段并隐藏周额度。

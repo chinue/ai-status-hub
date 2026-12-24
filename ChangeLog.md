@@ -1,5 +1,19 @@
 # ChangeLog
 
+## [0.6.99] - 2026-12-24
+
+### Added
+
+- 支持 Kimi K3.2 Flash 日志识别、费用估算及独立价格设置（src/calc.ts、src/providers/kimi/pricing.ts、package.json）。
+
+### Fixed
+
+- Kimi 月度套餐未返回版本号和周限额时，忽略旧 usage 字段，避免状态栏和仪表盘误报周额度。保留旧套餐的周额度和本地七日统计（src/calc.ts）。
+
+### 验证
+
+- 实际额度接口、类型检查、603 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.6.98] - 2026-12-22
 
 ### Fixed

@@ -235,3 +235,7 @@ calc.ts 对应本地估算；deepseek/webApi.ts、base/types.ts 对应 Provider�
 ### Codex weekly start
 
 0.6.98 的 Codex 七日统计涉及 calc.ts、localUsageService.ts（[本地估算](v2-local-estimation-design.md#codex-weekly-start)），scheduler.ts（[调度](v2-phase2-implementation.md#codex-weekly-start)），providers/base/types.ts、providers/codex/localParser.ts（[日志](v2-provider-abstraction.md#codex-weekly-start)）。codexUsage、scheduler 和 jsonlStreaming 对应[回归测试](v2-test-design.md#codex-weekly-start)。
+
+## Kimi K3.2 Flash 与周额度（0.6.99）
+
+src/calc.ts 对应 v2-local-estimation-design.md，src/providers/kimi/pricing.ts 与额度接口对应 v2-provider-abstraction.md 的 Kimi pricing 和 Kimi API。test/modelPricing.test.ts 与 test/kimiApi.test.ts 对应 v2-test-design.md。
