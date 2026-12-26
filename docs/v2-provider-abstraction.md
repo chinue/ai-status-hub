@@ -707,3 +707,11 @@ watchCodexReset 每 10 分钟或到期时复查。暂停清除预告，恢复立
 ### Codex weekly start
 
 CodexLocalParser 在增量解析时保留未到期的周额度变化样本，按时间合并活跃会话，识别同一截止时间内最近一次重置。RateLimits 可携带重置前后的样本时间 weeklyBeforeResetAtMs 和 weeklyResetObservedAtMs。缺失事件时间的记录不参与推断。
+
+## Codex 空 rate_limits 快照过滤（0.6.100）
+
+第三方模型后端（如 Kimi Coding /coding/v1/responses）返回的 token_count 事件可携带 rate_limits，但 primary 与 secondary 均为 null。CodexLocalParser 的 normalizeRateLimits 将其规范化为 {} 后，若仍按时间戳比较会覆盖最新的官方额度快照。现在仅当 normalized.primary 或 normalized.secondary 存在时才更新 latestRateLimits 与 latestRateLimitsTimestamp；空窗口记录既不覆盖最新快照，也不提前 latestRateLimitsTimestamp，保留最近一次真实官方 rate_limits 供 API 失败时的本地兜底与周重置锚点参考。
+
+## Codex 混合日志（0.6.101）
+
+CodexLocalParser 仅接收未指定 limit_id 或 limit_id 为 codex 的官方模型快照。用量必须为 0 到 100 的有效数值，支持数字字符串。按 300 和 10080 分钟识别窗口，缺省时兼容旧位置。周重置样本使用同一校验。更改排除名单会清理解析缓存。CodexPricingProvider 对识别出的 Kimi 计价族读取 Kimi 配置，按固定人民币兑美元换算率折算，默认每美元 7 元，可自行调整，不请求实时汇率。

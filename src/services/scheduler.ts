@@ -15,7 +15,6 @@ import {
   codexRateLimitsToQuota,
   codexWeeklyStart,
   createLinearEstimator,
-  ILinearEstimator,
   resolveResetTime,
 } from '../calc';
 
@@ -254,49 +253,26 @@ export class Scheduler {
       return;
     }
 
-    // Build linear estimators from stored state
-    const weeklyEstimator: ILinearEstimator = state.localEstimate
-      ? {
-          P: state.localEstimate.weeklyP ?? 0,
-          C: state.localEstimate.weeklyC ?? 0,
-          k: state.localEstimate.weeklyK ?? 0,
-          update() {},
-          estimate(currentCost: number) {
-            if (this.k <= 0 || !isFinite(this.k)) {
-              return quota ? this.P : Math.max(0, Math.min(100, currentCost));
-            }
-            const p = this.P + this.k * (currentCost - this.C);
-            return Math.max(0, Math.min(100, p));
-          },
-        }
-      : createLinearEstimator();
-    const windowEstimator: ILinearEstimator = state.localEstimate
-      ? {
-          P: state.localEstimate.windowP ?? 0,
-          C: state.localEstimate.windowC ?? 0,
-          k: state.localEstimate.windowK ?? 0,
-          update() {},
-          estimate(currentCost: number) {
-            if (this.k <= 0 || !isFinite(this.k)) {
-              return quota ? this.P : Math.max(0, Math.min(100, currentCost));
-            }
-            const p = this.P + this.k * (currentCost - this.C);
-            return Math.max(0, Math.min(100, p));
-          },
-        }
-      : createLinearEstimator();
+    const weeklyEstimator = createLinearEstimator();
+    const windowEstimator = createLinearEstimator();
+    const previous = state.localEstimate;
+    if (previous) {
+      Object.assign(weeklyEstimator, { P: previous.weeklyP, C: previous.weeklyC, k: previous.weeklyK });
+      Object.assign(windowEstimator, { P: previous.windowP, C: previous.windowC, k: previous.windowK });
+    }
+    const weeklyPct = weeklyEstimator.estimate(localUsage.officialCostThisCycle ?? localUsage.costThisCycle);
+    const windowPct = windowEstimator.estimate(localUsage.officialCost5h ?? localUsage.cost5h);
 
-    const weeklyPct = weeklyEstimator.estimate(localUsage.costThisCycle);
-    const windowPct = windowEstimator.estimate(localUsage.cost5h);
-
-    // When calibration is unavailable and there is no API quota at all,
-    // fall back to real-time rate limits from local session files.
-    // We only do this when API is completely missing; otherwise stale local
-    // rate_limits can drift behind the actual API value.
-    const rateLimits = !quota ? await this.localUsageService.getRateLimits() : null;
+    // Only revisit uncalibrated local snapshots. Never replace API or cached quota with logs.
+    const refreshLocal = state.activeProvider === 'codex' && state.dataSource === 'local-only'
+      && weeklyPct === null && windowPct === null;
+    const rateLimits = !quota || refreshLocal ? await this.localUsageService.getRateLimits() : null;
     if (generation !== this.generation) return;
-    const weeklyPctLocal = rateLimits?.secondary?.used_percent;
-    const windowPctLocal = rateLimits?.primary?.used_percent;
+    const localQuota = rateLimits && (rateLimits.primary || rateLimits.secondary) && state.activeProvider === 'codex'
+      ? codexRateLimitsToQuota(rateLimits, Date.now()) : undefined;
+    const reported = localQuota ?? quota;
+    const weeklyPctLocal = reported ? reported.weeklyUsedPct : rateLimits?.secondary?.used_percent;
+    const windowPctLocal = reported ? reported.windowUsedPct : rateLimits?.primary?.used_percent;
 
     const payload: any = {
       cost5h: localUsage.cost5h,
@@ -352,12 +328,13 @@ export class Scheduler {
 
     // When we have local rate limits but no API calibration yet,
     // set a synthetic calibratedAt so resolveWeeklyPct uses these values.
-    if ((weeklyPct === null && weeklyPctLocal !== undefined) || (windowPct === null && windowPctLocal !== undefined)) {
+    if (rateLimits && ((weeklyPct === null && weeklyPctLocal !== undefined) || (windowPct === null && windowPctLocal !== undefined))) {
       payload.calibratedAt = Date.now();
     }
 
     this.store.dispatch({
       type: 'LOCAL_ESTIMATE',
+      localQuota,
       payload,
     });
 
@@ -664,8 +641,8 @@ export class Scheduler {
 
     const weeklyEstimator = createLinearEstimator();
     const windowEstimator = createLinearEstimator();
-    weeklyEstimator.update(weeklyPct, localUsage.costThisCycle);
-    windowEstimator.update(windowPct, localUsage.cost5h);
+    weeklyEstimator.update(weeklyPct, localUsage.officialCostThisCycle ?? localUsage.costThisCycle);
+    windowEstimator.update(windowPct, localUsage.officialCost5h ?? localUsage.cost5h);
 
     if (persistToCache) {
       await this.cacheService.write({

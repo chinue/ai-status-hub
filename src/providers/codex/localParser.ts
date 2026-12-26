@@ -8,7 +8,8 @@ import * as path from 'path';
 import * as os from 'os';
 import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 import { ILocalUsageProvider, UnifiedUsageEntry, RateLimits } from '../base/types';
-import { isCodexWeeklyReset } from '../../calc';
+import { ConfigService } from '../../config';
+import { isCodexOfficialModel, isCodexWeeklyReset } from '../../calc';
 import { log } from '../../utils';
 
 const SESSIONS_DIR = path.join(os.homedir(), '.codex', 'sessions');
@@ -107,6 +108,15 @@ interface FileState {
 }
 
 export class CodexLocalParser implements ILocalUsageProvider {
+  private excluded = ConfigService.getInstance().codexThirdPartyModels;
+
+  private refreshExclusions(): void {
+    const models = ConfigService.getInstance().codexThirdPartyModels;
+    if (models.size === this.excluded.size && [...models].every(m => this.excluded.has(m))) return;
+    this.excluded = models;
+    this.invalidate();
+  }
+
   private fileStates = new Map<string, FileState>();
   private currentModel: string | undefined;
   private latestRateLimits: RateLimits | null = null;
@@ -121,6 +131,7 @@ export class CodexLocalParser implements ILocalUsageProvider {
   }
 
   async scanSessions(opts?: { force?: boolean }): Promise<UnifiedUsageEntry[]> {
+    this.refreshExclusions();
     if (opts?.force) this.invalidate();
     const allEntries: UnifiedUsageEntry[] = [];
     const files = await this.enumerateJsonlFiles();
@@ -160,6 +171,7 @@ export class CodexLocalParser implements ILocalUsageProvider {
   }
 
   async getRateLimits(): Promise<RateLimits | null> {
+    this.refreshExclusions();
     // Only scan active sessions (not archived) to avoid stale rate_limits from
     // old archived files overwriting the latest value.
     // Select from per-file cached limits so unchanged files never need a second parse.
@@ -318,24 +330,24 @@ export class CodexLocalParser implements ILocalUsageProvider {
       // Extract rate_limits if present (available in both vscode and exec mode).
       // Try payload.rate_limits first, then info.rate_limits, then top-level rate_limits.
       const rateLimits = payload.rate_limits ?? payload.info?.rate_limits ?? json.rate_limits;
-      if (rateLimits) {
+      const model = this.extractModel(payload) ?? this.currentModel;
+      if (rateLimits && (rateLimits.limit_id == null || rateLimits.limit_id === 'codex')
+        && isCodexOfficialModel(model, this.excluded)) {
         const normalized = this.normalizeRateLimits(rateLimits);
         const recordedAt = this.parseTimestamp(json.timestamp);
         const ts = recordedAt ?? fileMtimeMs;
         const weekly = this.weeklyWindow(normalized);
-        const rawWeekly = weekly === normalized.primary ? rateLimits.primary : rateLimits.secondary;
         const end = (weekly?.resets_at ?? 0) * 1000;
         const last = this.weeklySamples[this.weeklySamples.length - 1];
         if (recordedAt != null && weekly && end > Date.now() && ts < end && ts >= end - 604800000
-          && rawWeekly?.used_percent != null && String(rawWeekly.used_percent).trim() !== ''
-          && Number(rawWeekly.used_percent) === weekly.used_percent && weekly.used_percent >= 0 && weekly.used_percent <= 100
-          && (!rateLimits.limit_id || rateLimits.limit_id === 'codex')
           && (last?.end !== end || last.used !== weekly.used_percent)) {
           this.weeklySamples.push({ at: ts, end, used: weekly.used_percent });
         }
         // Prefer the record with the largest timestamp; same timestamp → larger resets_at wins.
-        if (ts > this.latestRateLimitsTimestamp ||
-            (ts === this.latestRateLimitsTimestamp && this.isRateLimitsNewer(normalized, this.latestRateLimits))) {
+        // Third-party backends emit rate_limits with null windows; ignore those empty snapshots.
+        if ((normalized.primary || normalized.secondary) &&
+            (ts > this.latestRateLimitsTimestamp ||
+             (ts === this.latestRateLimitsTimestamp && this.isRateLimitsNewer(normalized, this.latestRateLimits)))) {
           this.latestRateLimits = normalized;
           this.latestRateLimitsTimestamp = ts;
         }
@@ -412,8 +424,6 @@ export class CodexLocalParser implements ILocalUsageProvider {
 
       const usage = intoTokenUsage(delta);
       const timestamp = this.parseTimestamp(json.timestamp) ?? fileMtimeMs;
-      const model = this.extractModel(payload) ?? this.currentModel;
-
       const entry: UnifiedUsageEntry = {
         timestamp,
         inputOther: usage.inputOther,
@@ -432,24 +442,22 @@ export class CodexLocalParser implements ILocalUsageProvider {
   }
 
   private normalizeRateLimits(raw: any): RateLimits {
-    const out: RateLimits = {};
-    if (raw.primary) {
-      out.primary = {
-        used_percent: typeof raw.primary.used_percent === 'number' ? raw.primary.used_percent : parseFloat(raw.primary.used_percent) || 0,
-        window_minutes: typeof raw.primary.window_minutes === 'number' ? raw.primary.window_minutes : parseInt(raw.primary.window_minutes, 10) || undefined,
-        resets_in_seconds: typeof raw.primary.resets_in_seconds === 'number' ? raw.primary.resets_in_seconds : parseInt(raw.primary.resets_in_seconds, 10) || undefined,
-        resets_at: typeof raw.primary.resets_at === 'number' ? raw.primary.resets_at : parseInt(raw.primary.resets_at, 10) || undefined,
+    const parseWindow = (w: any): RateLimits['primary'] => {
+      const numeric = (value: unknown) => typeof value === 'number' || (typeof value === 'string' && value.trim())
+        ? Number(value) : NaN;
+      const pct = numeric(w?.used_percent);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) return undefined;
+      const minutes = numeric(w.window_minutes);
+      if (w.window_minutes != null && minutes !== 300 && minutes !== 10080) return undefined;
+      const end = numeric(w.resets_at);
+      const remaining = numeric(w.resets_in_seconds);
+      return {
+        used_percent: pct, window_minutes: Number.isFinite(minutes) ? minutes : undefined,
+        resets_at: Number.isFinite(end) && end > 0 ? end : undefined,
+        resets_in_seconds: Number.isFinite(remaining) && remaining >= 0 ? remaining : undefined,
       };
-    }
-    if (raw.secondary) {
-      out.secondary = {
-        used_percent: typeof raw.secondary.used_percent === 'number' ? raw.secondary.used_percent : parseFloat(raw.secondary.used_percent) || 0,
-        window_minutes: typeof raw.secondary.window_minutes === 'number' ? raw.secondary.window_minutes : parseInt(raw.secondary.window_minutes, 10) || undefined,
-        resets_in_seconds: typeof raw.secondary.resets_in_seconds === 'number' ? raw.secondary.resets_in_seconds : parseInt(raw.secondary.resets_in_seconds, 10) || undefined,
-        resets_at: typeof raw.secondary.resets_at === 'number' ? raw.secondary.resets_at : parseInt(raw.secondary.resets_at, 10) || undefined,
-      };
-    }
-    return out;
+    };
+    return { primary: parseWindow(raw.primary), secondary: parseWindow(raw.secondary) };
   }
 
   /** Tie-breaker when two RateLimits records have the same timestamp.

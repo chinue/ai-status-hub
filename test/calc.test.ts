@@ -298,10 +298,10 @@ describe('calc', () => {
       expect(est.estimate(12)).to.be.closeTo(74.4, 0.001);
     });
 
-    it('falls back to currentCost when k = 0', () => {
+    it('returns null without calibration', () => {
       const est = createLinearEstimator();
-      expect(est.estimate(5)).to.equal(5);
-      expect(est.estimate(0)).to.equal(0);
+      expect(est.estimate(5)).to.equal(null);
+      expect(est.estimate(0)).to.equal(null);
     });
 
     it('clamps estimate to [0, 100]', () => {

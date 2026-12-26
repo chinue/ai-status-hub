@@ -72,7 +72,7 @@ function reducer(state: AppState, action: Action): AppState {
       // 如果 localEstimate 已存在，且 payload 中每个字段的值都与当前值严格相等，
       // 且 entries 没有变化，则返回原 state 引用，Store 会跳过所有 listener（避免不必要的 UI 刷新）
       if (
-        current &&
+        current && !action.localQuota &&
         Object.keys(payload).every((k) => k === 'entries' || (payload as any)[k] === (current as any)[k]) &&
         entries === state.usageEntries
       ) {
@@ -81,6 +81,7 @@ function reducer(state: AppState, action: Action): AppState {
 
       const next: AppState = {
         ...state,
+        quota: state.dataSource === 'local-only' || !state.quota ? action.localQuota ?? state.quota : state.quota,
         usageEntries: entries,
         localEstimate: current
           ? { ...current, ...payload }
@@ -123,7 +124,7 @@ function reducer(state: AppState, action: Action): AppState {
       };
       // When we have a local estimate but no API quota yet, upgrade dataSource
       if (!state.quota && next.localEstimate) {
-        next.dataSource = state.dataSource === 'no-data' ? 'local-only' : state.dataSource;
+        next.dataSource = action.localQuota || state.dataSource === 'no-data' ? 'local-only' : state.dataSource;
       }
       return next;
     }

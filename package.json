@@ -2,7 +2,7 @@
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
   "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, and Cursor",
-  "version": "0.6.99",
+  "version": "0.6.101",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -534,6 +534,18 @@
           "minimum": 0,
           "order": 101,
           "description": "Claude Haiku cache-write token price per million (USD)."
+        },
+        "aiStatusHub.codexLog.thirdPartyModels": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Exclude full model IDs from Codex quota estimates and local quota snapshots (case-insensitive). / 从 Codex 额度估算和本地额度快照中排除指定完整模型名，忽略大小写。"
+        },
+        "aiStatusHub.pricing.codex.cnyPerUsd": {
+          "type": "number",
+          "minimum": 0.0001,
+          "default": 7,
+          "description": "Fixed CNY per USD for Kimi costs in Codex logs. No live exchange rate. / Codex 日志中的 Kimi 费用按此固定汇率折算，每美元对应的人民币元数，非实时汇率。"
         },
         "aiStatusHub.pricing.customModels": {
           "type": "object",

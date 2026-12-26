@@ -404,7 +404,7 @@ interface ILinearEstimator {
   k: number;   // 比例系数，k = P / C
 
   update(apiPct: number, localCost: number): void;
-  estimate(currentCost: number): number;
+  estimate(currentCost: number): number | null;
 }
 ```
 
@@ -428,9 +428,9 @@ function update(apiPct: number, localCost: number): void {
 ### 4.4 估算规则（Short Tick）
 
 ```typescript
-function estimate(currentCost: number): number {
+function estimate(currentCost: number): number | null {
   if (this.k <= 0 || !isFinite(this.k)) {
-    return Math.max(0, Math.min(100, currentCost));
+    return null;
   }
   const p = this.P + this.k * (currentCost - this.C);
   return Math.max(0, Math.min(100, p));
@@ -440,7 +440,7 @@ function estimate(currentCost: number): number {
 **公式说明**：
 - `p = P + k * (c - C)` = 基准百分比 + 比例系数 × 费用增量
 - 边界处理：`p < 0` 截断为 `0`，`p > 100` 截断为 `100`
-- Fallback：`k = 0` 时返回 `currentCost`（费用值本身作为粗略百分比）
+- Fallback：`k = 0` 时返回 `null`，保留已知额度或查询可用的本地窗口
 
 ---
 
@@ -469,10 +469,10 @@ API 可用且有效
 API 不可用（限流/网络错误）
   → 使用本地估算
   → 如果 k > 0：用线性增量公式估算
-  → 如果 k = 0：fallback 到 currentCost
+  → 如果 k = 0：使用有效额度快照，若无则保持未知
 
 从未调过 API（首次使用）
-  → fallback 到 currentCost
+  → 使用有效额度快照，若无则保持未知
   → 显示提示：数据基于本地日志估算
 ```
 
@@ -510,59 +510,7 @@ FIRST_LAUNCH (无缓存)
 
 ### 6.1 Short Tick（5 秒）
 
-```typescript
-async function onShortTick(store: Store): Promise<void> {
-  // 1. 读取本地 JSONL（fileStates 增量更新）
-  const localUsage = await localUsageService.getLocalUsage({
-    weeklyResetAtMs: store.getState().quota?.weeklyResetAt,
-    windowResetAtMs: store.getState().quota?.windowResetAt,
-  });
-
-  // 2. 构建线性估算器
-  const weeklyEstimator: ILinearEstimator = {
-    P: store.getState().localEstimate?.weeklyP ?? 0,
-    C: store.getState().localEstimate?.weeklyC ?? 0,
-    k: store.getState().localEstimate?.weeklyK ?? 0,
-    update() {},
-    estimate(currentCost: number) {
-      if (this.k <= 0 || !isFinite(this.k)) {
-        return Math.max(0, Math.min(100, currentCost));
-      }
-      const p = this.P + this.k * (currentCost - this.C);
-      return Math.max(0, Math.min(100, p));
-    },
-  };
-  const windowEstimator: ILinearEstimator = {
-    P: store.getState().localEstimate?.windowP ?? 0,
-    C: store.getState().localEstimate?.windowC ?? 0,
-    k: store.getState().localEstimate?.windowK ?? 0,
-    update() {},
-    estimate(currentCost: number) {
-      if (this.k <= 0 || !isFinite(this.k)) {
-        return Math.max(0, Math.min(100, currentCost));
-      }
-      const p = this.P + this.k * (currentCost - this.C);
-      return Math.max(0, Math.min(100, p));
-    },
-  };
-
-  // 3. 估算百分比
-  const weeklyPct = weeklyEstimator.estimate(localUsage.costThisCycle);
-  const windowPct = windowEstimator.estimate(localUsage.cost5h);
-
-  // 4. 更新状态
-  store.dispatch({
-    type: 'LOCAL_ESTIMATE',
-    payload: {
-      weeklyPct,
-      windowPct,
-      localUsage,
-    },
-  });
-}
-```
-
-**注意**：Short tick **不调 API**，只做本地估算。如果当前 `k = 0`（从未满足 `P > 5%` 条件），fallback 到 `currentCost`，百分比可能不准确，但这是预期行为。
+短周期刷新从本地增量读取用量。周和 5 小时分别恢复 P、C、k，输入对应的官方口径成本。没有有效系数时保留已知额度。若无官方快照则读取本地窗口，未校准的纯本地快照允许在后续刷新时更新。无任何额度时只发布费用和明细。短周期不发起 API 请求。
 
 ### 6.2 Long Tick（60 秒）
 
@@ -998,3 +946,13 @@ codexWeeklyStart 优先沿用本周已确认的起点。相同周截止时间内
 ## Kimi K3.2 Flash 与周额度（0.6.99）
 
 Kimi Code 的 kimi-code/k3.2-flash 和 Claude 日志中的 k3.2-flash 均归入 Kimi。计价先匹配 k3_2Flash，再回退到 K3。月度方案缺少有效 limit_7d 时，parseKimiQuota 将 has7dLimit 设为 false，状态栏与仪表盘隐藏官方周额度，本地七日统计不受影响。
+
+## Codex 第三方模型统计隔离（0.6.100）
+
+Codex 在 CC Switch 等工具接入第三方模型后，k3.2-flash、kimi-for-coding 等会话也会写入 ~/.codex/sessions 的 token_count；开启统一会话历史后供应商标识也会统一为 custom，因此不能依赖 model_provider 区分官方消耗。isCodexOfficialModel(model) 按模型名判定官方 OpenAI 系列（gpt、codex、o1/o3/o4 前缀，兼容命名空间前缀与大小写），模型名缺失时按官方处理以保持旧记录口径；k3、kimi、glm、deepseek 等第三方模型名返回 false。
+
+LocalAggregatedUsage 新增 officialCost5h 与 officialCostThisCycle：Codex 供应商仅累计 isCodexOfficialModel 为 true 的成本，其他供应商等于 cost5h、costThisCycle。cost5h、costThisCycle、tokens* 与 entries 仍保留全部模型的总成本与明细，供本地用量和模型分布展示。SharedLocalUsage 仅缓存原始 entries 与 rateLimits，entries 结构未变且 officialCost* 每次聚合现算，0.6.101 起 Codex 共享键改用 codex-v4 并包含排除名单，避免复用旧额度。
+
+## Codex 混合日志（0.6.101）
+
+aiStatusHub.codexLog.thirdPartyModels 按完整模型名忽略大小写匹配，默认空列表。已知第三方命名空间和名单内的 GPT 别名不参与官方成本、额度快照及重置样本。无模型名的历史记录沿用原口径。官方与第三方共用同一模型名时，排除该名称会作用于全部同名记录。Kimi 费率以人民币计价，除以 pricing.codex.cnyPerUsd 后计入 Codex 美元明细，该配置也参与价格缓存失效判断。

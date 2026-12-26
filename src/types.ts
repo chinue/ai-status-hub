@@ -183,7 +183,7 @@ export type Action =
   | { type: 'CACHE_LOADED'; payload: QuotaData; fetchedAt?: number }
   | { type: 'API_SUCCESS'; payload: QuotaData; source?: DataSource }
   | { type: 'API_ERROR'; payload: { error: string; authFailed?: boolean; networkError?: boolean } }
-  | { type: 'LOCAL_ESTIMATE'; payload: Partial<LocalEstimate> & { entries?: UsageEntry[] } }
+  | { type: 'LOCAL_ESTIMATE'; localQuota?: QuotaData; payload: Partial<LocalEstimate> & { entries?: UsageEntry[] } }
   | { type: 'API_HISTORY'; payload: { maxEntries: number; entry: EstHistoryEntry } }
   | { type: 'API_HISTORY_LOAD'; payload: EstHistoryEntry[] }
   | { type: 'WINDOW_ANCHORS_SET'; payload: WindowAnchorData | null }

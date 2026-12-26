@@ -2,7 +2,7 @@
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 
 import { UsageEntry } from '../types';
-import { deepseekCalendarWindows, isGpt56SolPromotion, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, usesDailyCostWindows } from '../calc';
+import { deepseekCalendarWindows, isCodexOfficialModel, isGpt56SolPromotion, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, usesDailyCostWindows } from '../calc';
 import * as fs from 'fs/promises';
 import { createReadStream, watch, FSWatcher } from 'fs';
 import { createHash } from 'crypto';
@@ -32,11 +32,13 @@ export interface LocalAggregatedUsage {
   cost7d: number;
   requests7d: number;
   cost5h: number;
+  officialCost5h: number;
   tokensThisCycle: number;
   tokensOutThisCycle: number;
   tokensCacheReadThisCycle: number;
   tokensCacheCreateThisCycle: number;
   costThisCycle: number;
+  officialCostThisCycle: number;
   requestsThisCycle: number;
   entries: UsageEntry[];
 }
@@ -383,9 +385,9 @@ export class LocalUsageService {
       requests5h: 0,
       tokensIn7d: 0, tokensOut7d: 0, tokensCacheRead7d: 0, tokensCacheCreate7d: 0,
       cost7d: 0, requests7d: 0,
-      cost5h: 0,
+      cost5h: 0, officialCost5h: 0,
       tokensThisCycle: 0, tokensOutThisCycle: 0, tokensCacheReadThisCycle: 0, tokensCacheCreateThisCycle: 0,
-      costThisCycle: 0, requestsThisCycle: 0,
+      costThisCycle: 0, officialCostThisCycle: 0, requestsThisCycle: 0,
       entries: [],
     };
 
@@ -407,7 +409,8 @@ export class LocalUsageService {
         const cfg = ConfigService.getInstance();
         // Ignore snapshots from windows that still assign wzopt-ds41 AutoDL calls to DeepSeek.
         const version = this.provider.id === 'autodl' || this.provider.id === 'deepseek'
-          ? 'local-usage-v6' : 'local-usage-v3';
+          ? 'local-usage-v6' : this.provider.id === 'codex'
+            ? JSON.stringify(['codex-v4', ...cfg.codexThirdPartyModels]) : 'local-usage-v3';
         const key = JSON.stringify([version, this.provider.id, this.clineRoots, opts?.dataRetentionDays ?? 365,
           cfg.claudeLogSessionProviders, cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
         this.sharedUsage = await this.sharedCache.collectLocalUsage(key, collect,
@@ -442,6 +445,7 @@ export class LocalUsageService {
       this.pricedEntries = new WeakMap();
       this.pricingSignature = pricingSignature;
     }
+    const excluded = this.provider.id === 'codex' ? config.codexThirdPartyModels : undefined;
     const prices = new Map<string, TokenPricing>();
 
     for (const entry of unifiedEntries) {
@@ -484,6 +488,7 @@ export class LocalUsageService {
 
       // Aggregate by time windows
       const ts = entry.timestamp;
+      const officialCost = this.provider.id !== 'codex' || isCodexOfficialModel(entry.model, excluded);
       if (ts >= todayStart) {
         empty.tokensToday += entry.inputOther;
         empty.tokensOutToday += entry.output;
@@ -498,6 +503,7 @@ export class LocalUsageService {
         empty.tokensCacheRead5h += entry.inputCacheRead;
         empty.tokensCacheCreate5h += entry.inputCacheCreation;
         empty.cost5h += cost;
+        if (officialCost) empty.officialCost5h += cost;
         empty.requests5h++;
       }
       if (ts >= window7dStart) {
@@ -514,6 +520,7 @@ export class LocalUsageService {
         empty.tokensCacheReadThisCycle += entry.inputCacheRead;
         empty.tokensCacheCreateThisCycle += entry.inputCacheCreation;
         empty.costThisCycle += cost;
+        if (officialCost) empty.officialCostThisCycle += cost;
         empty.requestsThisCycle++;
       }
     }

@@ -2847,3 +2847,11 @@ KimiUsageData.codexResetText 仅供仪表盘显示，extension.ts 在启用 Code
 ### Codex weekly start
 
 Codex 长刷新将会话日志和官方周额度变化合并。日志已经记录重置时优先用日志时间，接口先确认时后到的同一次日志不再推迟起点。window7dStartMs 与官方 window7dResetAtMs 分开缓存。短刷新、启动缓存和仪表盘共用起点，新周按新截止时间重新推算。
+
+## Codex 官方模型成本校准（0.6.100）
+
+Scheduler 的 5 小时与周额度线性估算器只在官方模型口径成本上校准与外推：processQuotaData 的 weeklyEstimator.update / windowEstimator.update 和 doShortTick 的 estimate 均使用 localUsage.officialCostThisCycle、officialCost5h（缺省回退 costThisCycle、cost5h 以兼容外部精简桩）。第三方模型消耗仍计入本地明细 cost5h、costThisCycle 和 entries，但不再拉高官方额度校准斜率或触发与 API 官方百分比的偏差；非 Codex 供应商的 officialCost* 与总成本相等，行为不变。
+
+## Codex 混合日志（0.6.101）
+
+Scheduler 短刷新使用共享线性估算器，缺少有效系数时返回 null。Codex 本地窗口由 codexRateLimitsToQuota 统一识别。LOCAL_ESTIMATE 可携带 localQuota，Store 仅在无额度或纯本地状态下接收该快照，保持官方请求时间和认证状态。ConfigService 提供 codexLog.thirdPartyModels 及 pricing.codex.cnyPerUsd 两项设置。

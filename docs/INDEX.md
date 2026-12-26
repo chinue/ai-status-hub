@@ -1,5 +1,23 @@
 # AI Status Hub 设计文档索引
 
+## Codex 混合日志（0.6.101）
+
+| 文件 | 设计文档 |
+|---|---|
+| src/calc.ts、src/services/localUsageService.ts | v2-local-estimation-design.md |
+| src/config.ts、src/services/scheduler.ts、src/store.ts、src/types.ts | v2-phase2-implementation.md |
+| src/providers/codex/localParser.ts、src/providers/codex/pricing.ts | v2-provider-abstraction.md |
+| test/calc.test.ts、test/codexUsage.test.ts、test/modelPricing.test.ts | v2-test-design.md |
+
+## Codex 第三方模型统计隔离（0.6.100）
+
+| 文件 | 设计文档 |
+|---|---|
+| `src/calc.ts`、`src/services/localUsageService.ts` | [第三方模型口径成本聚合](v2-local-estimation-design.md#codex-第三方模型统计隔离06100) |
+| `src/services/scheduler.ts` | [官方模型成本校准](v2-phase2-implementation.md#codex-官方模型成本校准06100) |
+| `src/providers/codex/localParser.ts` | [空 rate_limits 快照过滤](v2-provider-abstraction.md#codex-空-rate_limits-快照过滤06100) |
+| `test/codexUsage.test.ts` | [回归覆盖](v2-test-design.md#codex-第三方模型统计隔离06100) |
+
 ## AutoDL
 
 | 文件 | 设计文档 |

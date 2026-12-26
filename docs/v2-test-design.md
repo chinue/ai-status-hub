@@ -1058,3 +1058,11 @@ codexUsage.test.ts 验证边界请求、Token、费用和五小时隔离。jsonl
 ## Kimi K3.2 Flash 与周额度（0.6.99）
 
 modelPricing.test.ts 覆盖 K3.2 Flash 的模型别名、日志归属、配置默认价和成本。kimiApi.test.ts 使用模拟数据复现无 goods_version 且含旧 usage 的月度响应，验证保留 5 小时和两个月度字段并隐藏周额度。
+
+## Codex 第三方模型统计隔离（0.6.100）
+
+codexUsage.test.ts 新增 Codex third-party model isolation 共 6 项回归：isCodexOfficialModel 对 gpt/codex/o 系列与 k3.2-flash、kimi-for-coding 等第三方名的分类；LocalUsageService 混合模型下 officialCost5h/officialCostThisCycle 只含官方成本而 entries 保留全部记录；非 Codex 供应商 officialCost* 等于总成本；Scheduler doShortTick 用 officialCost 而非总成本外推百分比；processQuotaData 用 officialCost 校准 weeklyC/windowC；CodexLocalParser 忽略窗口为 null 的 rate_limits 快照、保留最近一次真实官方额度。
+
+## Codex 混合日志（0.6.101）
+
+calc.test.ts 覆盖未校准返回 null。codexUsage.test.ts 验证第三方及异常窗口过滤、周窗口在 primary、5 小时在 secondary、缺失与零用量、连续刷新及无额度时保留成本。modelPricing.test.ts 验证 Kimi 自定义费率、固定汇率换算和 GPT 完整别名排除。

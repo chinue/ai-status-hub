@@ -119,9 +119,19 @@ export class ConfigService {
     return Math.max(1, Math.min(60, this.cfg.get<number>('shortRefreshIntervalSeconds', 5)));
   }
 
+  get codexThirdPartyModels(): Set<string> {
+    const raw = this.cfg.get<unknown>('codexLog.thirdPartyModels', []);
+    return new Set(Array.isArray(raw) ? raw.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()) : []);
+  }
+
+  get codexCnyPerUsd(): number {
+    const rate = this.cfg.get<number>('pricing.codex.cnyPerUsd', 7);
+    return Number.isFinite(rate) && rate > 0 ? rate : 7;
+  }
+
   get localUsagePricingSignature(): string {
     const cfg = this.cfg;
-    return JSON.stringify([cfg.get('pricing'), cfg.get('currency'), this.deepseekOffPeakDates]);
+    return JSON.stringify([cfg.get('pricing'), this.codexCnyPerUsd, cfg.get('currency'), this.deepseekOffPeakDates]);
   }
 
   get dataRetentionDays(): number {

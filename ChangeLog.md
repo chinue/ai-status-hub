@@ -1,5 +1,28 @@
 # ChangeLog
 
+## [0.6.101] - 2026-12-26
+
+### Fixed
+
+- Codex 缺少校准时保留已知额度，按时长识别本地周和 5 小时窗口，避免误把费用当百分比。纯本地更新不改变官方请求时间（src/calc.ts、src/services/scheduler.ts、src/store.ts、src/types.ts）。
+- 过滤第三方和无效额度快照及周重置样本。可通过 codexLog.thirdPartyModels 排除指定 GPT 别名（src/providers/codex/localParser.ts、src/services/localUsageService.ts、src/config.ts）。
+- Codex 会话中的 Kimi 用量按 Kimi 人民币价格折算为美元。pricing.codex.cnyPerUsd 默认为 7，可调整（src/providers/codex/pricing.ts、package.json）。
+
+### 验证
+
+- 类型检查、616 项测试、生产编译及 VSIX 打包通过。本机日志回放保留了 8 条 K3.2 Flash 明细。
+
+## [0.6.100] - 2026-12-25
+
+### Fixed
+
+- Codex 官方额度本地估算（5 小时和周校准、短周期估算）改用官方模型口径成本（`officialCost5h`、`officialCostThisCycle`），不再混入 Kimi（如 k3.2-flash、kimi-for-coding）等第三方模型成本；第三方模型条目仍保留在本地明细和模型分布中（`src/calc.ts`、`src/services/localUsageService.ts`、`src/services/scheduler.ts`）。
+- Codex 本地解析器忽略 `rate_limits` 窗口为空的快照（第三方后端常返回 `primary: null, secondary: null`），避免其时间戳较新而覆盖官方真实额度快照（`src/providers/codex/localParser.ts`）。
+
+### 验证
+
+- 类型检查、609 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.6.99] - 2026-12-24
 
 ### Added

@@ -181,6 +181,15 @@ export function isGpt56SolPromotion(timestamp?: number): boolean {
   return timestamp !== undefined && timestamp >= Date.UTC(2026, 7, 21) && timestamp < Date.UTC(2026, 10, 22);
 }
 
+// Preserve unlabelled legacy records. A configured full model ID takes precedence over family names.
+export function isCodexOfficialModel(model?: string, excluded?: ReadonlySet<string>): boolean {
+  if (!model || !model.trim()) return true;
+  const name = model.trim().toLowerCase();
+  if (excluded?.has(name) || /^(?:kimi|moonshot|deepseek|glm|anthropic|openrouter)\//.test(name)) return false;
+  const m = name.split('/').pop()!;
+  return /^(?:gpt(?:$|[-\d])|codex(?:$|[-_])|o[134](?:$|[-_.]))/.test(m);
+}
+
 /** 将模型名映射为定价配置键（须与 package.json 中 pricing.*.models.<key> 完全一致，区分大小写）。
  *  示例：pricingModelKey('claude-opus-5-5') → 'claudeOpus5_5'；pricingModelKey('gpt-6-sol') → 'gpt6Sol'
  */
@@ -277,7 +286,7 @@ export interface ILinearEstimator {
   /** Update state on API success */
   update(apiPct: number, localCost: number): void;
   /** Estimate current percentage from current local cost */
-  estimate(currentCost: number): number;
+  estimate(currentCost: number): number | null;
 }
 
 export function createLinearEstimator(): ILinearEstimator {
@@ -294,9 +303,9 @@ export function createLinearEstimator(): ILinearEstimator {
       this.C = localCost;
     },
 
-    estimate(currentCost: number): number {
-      if (this.k <= 0 || !isFinite(this.k)) {
-        return Math.max(0, Math.min(100, currentCost));
+    estimate(currentCost: number): number | null {
+      if (this.k <= 0 || !Number.isFinite(this.k) || !Number.isFinite(currentCost)) {
+        return null;
       }
       const p = this.P + this.k * (currentCost - this.C);
       return Math.max(0, Math.min(100, p));
@@ -858,7 +867,7 @@ export function codexRateLimitsToQuota(limits: RateLimits, now: number): QuotaDa
   const weeklyPct = weekly?.used_percent ?? 0;
   const windowPct = short?.used_percent ?? 0;
   return {
-    weeklyLimit: weekly ? 100 : 0, weeklyUsed: weeklyPct, weeklyUsedPct: weeklyPct,
+    has7dLimit: !!weekly, weeklyLimit: weekly ? 100 : 0, weeklyUsed: weeklyPct, weeklyUsedPct: weeklyPct,
     weeklyResetAt: resetAt(weekly, 7 * 86400),
     has5hLimit: !!short, windowLimit: short ? 100 : 0,
     windowUsed: windowPct, windowUsedPct: windowPct,

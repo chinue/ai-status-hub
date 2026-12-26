@@ -71,6 +71,24 @@ describe('official model pricing', () => {
     });
   }
 
+  it('converts Kimi CNY into Codex USD and excludes configured GPT aliases', async () => {
+    overrides['pricing.codex.cnyPerUsd'] = 8;
+    overrides['pricing.kimi.models.k3_2Flash.inputPerMillion'] = 4;
+    overrides['codexLog.thirdPartyModels'] = ['Gateway/GPT-5'];
+    const provider = createCodexProvider();
+    const rates = provider.pricing.getPricing('k3.2-flash');
+    expect(fields.map(key => (rates as any)[key])).to.deep.equal([0.5, 1, 0.005, 0.25]);
+    const service = new LocalUsageService();
+    sinon.stub(provider.localUsage, 'scanSessions').resolves(['gateway/gpt-5', 'k3.2-flash'].map(model => ({
+      timestamp: Date.now(), inputOther: 1e6, output: 0, inputCacheRead: 0, inputCacheCreation: 0,
+      messageId: model, model, cost: 0,
+    })));
+    service.setProvider(provider);
+    const usage = await service.getLocalUsage();
+    expect(usage.officialCost5h).to.equal(0);
+    expect(usage.cost5h).to.be.greaterThan(0.5);
+  });
+
   it('routes bare K3.2 Flash logs to Kimi', () => {
     expect(claudeLogProvider('k3.2-flash')).to.equal('kimi');
   });
