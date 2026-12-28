@@ -1,5 +1,15 @@
 # AI Status Hub 设计文档索引
 
+## Gemini CLI 用量检测（0.6.102）
+
+| 文件 | 设计文档 |
+|---|---|
+| `src/providers/gemini/index.ts`、`auth.ts`、`api.ts`、`agyCli.ts`、`http.ts`、`pricing.ts`、`ui.ts`、`src/providers/registry.ts` | `v2-provider-abstraction.md#gemini-provider` |
+| `src/providers/gemini/localParser.ts`、`src/calc.ts` | `v2-local-estimation-design.md#gemini-local-parser` |
+| `src/config.ts`、`src/presenters/statusBar.ts`、`src/presenters/dashboard.ts` | `v2-phase2-implementation.md` |
+| `src/i18n.ts` | `CODING_STANDARDS.md#gemini-双语提示` |
+| `test/gemini.test.ts` | `v2-test-design.md#gemini-cli-用量检测06102` |
+
 ## Codex 混合日志（0.6.101）
 
 | 文件 | 设计文档 |

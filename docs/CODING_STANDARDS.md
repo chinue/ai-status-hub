@@ -385,3 +385,9 @@ i18n.ts 同时提供中英双语 1D、1D 曲线、7D 和 UTC+8 自然日统计�
 ### Codex reset
 
 codex.earlyReset 使用中英文模板，保留 AIHOT 来源和预计含义，时间由 calc.ts 格式化，页面以 textContent 写入。
+
+### Gemini 双语提示
+
+0.6.102–0.7.6：新增 `provider.gemini`、`gemini.*` 与 `dashboard.thirdParty*` 中英双语浏览器 OAuth 登录、终端标题、回调页提示、凭据存储/登出及配额查询错误文案，统一通过 `makeT()` 显示；不将 OAuth token、refresh token 或上游响应正文写入日志或界面。
+
+> **磁盘隔离例外说明**：`src/providers/gemini/auth.ts` 仅允许只读读取外部 `~/.gemini/oauth_creds.json` 凭据文件，`src/providers/gemini/agyCli.ts` 仅允许只读探测外部 `agy` 可执行文件存在性；不写入外部目录。

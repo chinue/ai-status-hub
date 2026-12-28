@@ -305,7 +305,7 @@ export class DashboardPanel {
       settings: {
         provider: usage.providerType,
         apiEnabled: true,
-        cacheTtlSeconds: config.refreshIntervalSeconds,
+        cacheTtlSeconds: config.refreshIntervalSecondsFor(state.activeProvider),
         weeklyBudget: config.weeklyBudget,
         chartHeightRatio: config.chartHeightRatio,
         officialUrl: config.pricingOfficialUrl,
@@ -423,7 +423,7 @@ export class DashboardPanel {
       utilization5h: windowPct / 100,
       quotaAvailable: hasQuotaData(state),
       weeklyQuotaAvailable: !usesDailyCostWindows(state.activeProvider) && hasQuotaData(state) && quota?.has7dLimit !== false,
-      quotaError: ['glm', 'volcengine', 'kimi', 'deepseek'].includes(state.activeProvider) ? state.error ?? undefined : undefined,
+      quotaError: ['glm', 'volcengine', 'kimi', 'deepseek', 'gemini'].includes(state.activeProvider) ? state.error ?? undefined : undefined,
       utilization7d: weeklyPct / 100,
       utilizationFable7d: isClaude ? (fableWeeklyPct ?? 0) / 100 : undefined,
       resetIn5h: (quota || anchors) ? Math.max(0, Math.floor((effectiveWindowReset - now) / 1000)) : 0,
@@ -438,6 +438,16 @@ export class DashboardPanel {
       has5hLimit: !usesDailyCostWindows(state.activeProvider) && quota?.has5hLimit !== false,
       has7dLimit: !!quota && quota.weeklyLimit > 0,
       hasFable7dLimit: isClaude && hasQuotaData(state),
+      hasThirdParty5hLimit: hasQuotaData(state) && quota?.thirdParty5hUsedPct != null,
+      utilizationThirdParty5h: quota?.thirdParty5hUsedPct != null ? quota.thirdParty5hUsedPct / 100 : undefined,
+      resetInThirdParty5hText: quota?.thirdParty5hResetAt != null && quota.thirdParty5hResetAt > 0
+        ? t('tooltip.nextReset') + ' ' + fmtReportedResetTime(quota.thirdParty5hResetAt, now)
+        : undefined,
+      hasThirdParty7dLimit: hasQuotaData(state) && quota?.thirdPartyWeeklyUsedPct != null,
+      utilizationThirdParty7d: quota?.thirdPartyWeeklyUsedPct != null ? quota.thirdPartyWeeklyUsedPct / 100 : undefined,
+      resetInThirdParty7dText: quota?.thirdPartyWeeklyResetAt != null && quota.thirdPartyWeeklyResetAt > 0
+        ? t('tooltip.nextReset') + ' ' + fmtReportedResetTime(quota.thirdPartyWeeklyResetAt, now)
+        : undefined,
       providerType: state.activeProvider,
       cost5h: le?.cost5h ?? 0,
       cost5hText: fmtCurrency(le?.cost5h ?? 0, config.currencyForProvider(state.activeProvider).symbol),
@@ -1091,6 +1101,26 @@ export class DashboardPanel {
       <div class="progress-track"><div class="progress-fill" id="fill-fable-7d" style="width:0%"></div></div>
       <div class="progress-meta-row">
         <span class="progress-meta" id="meta-fable-7d"></span>
+      </div>
+    </div>
+    <div class="progress-row" id="row-third-party-5h" style="display:none;">
+      <div class="progress-labels">
+        <span>${i18n('dashboard.thirdParty5hWindow')}</span>
+        <span id="lbl-third-party-5h">—</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="fill-third-party-5h" style="width:0%"></div></div>
+      <div class="progress-meta-row">
+        <span class="progress-meta" id="meta-third-party-5h"></span>
+      </div>
+    </div>
+    <div class="progress-row" id="row-third-party-7d" style="display:none;">
+      <div class="progress-labels">
+        <span>${i18n('dashboard.thirdParty7dWindow')}</span>
+        <span id="lbl-third-party-7d">—</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="fill-third-party-7d" style="width:0%"></div></div>
+      <div class="progress-meta-row">
+        <span class="progress-meta" id="meta-third-party-7d"></span>
       </div>
     </div>
     <div class="memory-section" style="margin-top:10px;">
@@ -1763,6 +1793,28 @@ export class DashboardPanel {
         fillFable7d.className = 'progress-fill' + (wFable7d >= 75 ? ' warning' : '') + (wFable7d >= 90 ? ' error' : '');
         document.getElementById('lbl-fable-7d').textContent = wFable7d.toFixed(2) + '%';
         document.getElementById('meta-fable-7d').textContent = usage.resetInFable7dText || '';
+      }
+      for (const [id, available, utilization, resetText] of [
+        ['third-party-5h', usage.hasThirdParty5hLimit, usage.utilizationThirdParty5h, usage.resetInThirdParty5hText],
+        ['third-party-7d', usage.hasThirdParty7dLimit, usage.utilizationThirdParty7d, usage.resetInThirdParty7dText],
+      ]) {
+        const tpRow = document.getElementById('row-' + id);
+        if (tpRow) tpRow.style.display = available ? '' : 'none';
+        if (available) {
+          const pct = Math.max(0, Math.min(100, utilization * 100 || 0));
+          const fill = document.getElementById('fill-' + id);
+          fill.style.width = pct + '%';
+          fill.className = 'progress-fill' + (pct >= 75 ? ' warning' : '') + (pct >= 90 ? ' error' : '');
+          document.getElementById('lbl-' + id).textContent = pct.toFixed(2) + '%';
+          document.getElementById('meta-' + id).textContent = resetText || '';
+        } else {
+          const fill = document.getElementById('fill-' + id);
+          if (fill) { fill.style.width = '0%'; fill.className = 'progress-fill'; }
+          const lbl = document.getElementById('lbl-' + id);
+          if (lbl) lbl.textContent = '\u2014';
+          const meta = document.getElementById('meta-' + id);
+          if (meta) meta.textContent = '';
+        }
       }
 
       // Memory breakdown

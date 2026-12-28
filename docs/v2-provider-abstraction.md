@@ -715,3 +715,23 @@ CodexLocalParser 在增量解析时保留未到期的周额度变化样本，按
 ## Codex 混合日志（0.6.101）
 
 CodexLocalParser 仅接收未指定 limit_id 或 limit_id 为 codex 的官方模型快照。用量必须为 0 到 100 的有效数值，支持数字字符串。按 300 和 10080 分钟识别窗口，缺省时兼容旧位置。周重置样本使用同一校验。更改排除名单会清理解析缓存。CodexPricingProvider 对识别出的 Kimi 计价族读取 Kimi 配置，按固定人民币兑美元换算率折算，默认每美元 7 元，可自行调整，不请求实时汇率。
+
+## Gemini Provider（0.6.102）
+
+### gemini-provider
+`src/providers/gemini/index.ts` 组装独立的 `gemini` Provider，默认币种 USD（`$`），注册在 `src/providers/registry.ts`，并在 `detectProvider()` 中支持 `~/.gemini/tmp` 自动发现。
+
+### gemini-api
+`src/providers/gemini/api.ts` 与 `src/providers/gemini/http.ts` 调用 Google Cloud Code Assist 只读接口，并通过零依赖 HTTP CONNECT 隧道支持 VS Code `http.proxy` 与 `HTTPS_PROXY`/`HTTP_PROXY`（遵守 `NO_PROXY` 且强制 `rejectUnauthorized: true`）。先通过 `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_PROJECT_ID` 或 `POST https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` 解析 `cloudaicompanionProject`（若环境变量项目返回 403 自动回退 `loadCodeAssist` 托管项目重试；若未返回但包含默认 `allowedTiers`，自动尝试 `v1internal:onboardUser` 完成初始化），再调用 `POST https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` 获取配额桶。严格区分 401（认证失效，需重登）与 403（权限/资格/地区受限，仅提取安全错误码如 `VALIDATION_REQUIRED`、`SERVICE_DISABLED` 而不误报认证过期）。`parseGeminiQuotaResponse` 兼顾含 5h/weekly 标识的窗口桶与按模型分组的日配额桶；仅含日配额桶时选取最紧缺 bucket 映射到当前窗口并设 `has7dLimit: false, percentOnly: true`。API Key 模式直接返回需 OAuth 登录的本地化提示而不发请求；结果内存缓存 2 分钟，手动刷新时通过 `invalidateCache()` 清空。
+
+### gemini-auth
+`src/providers/gemini/auth.ts` 支持直接通过浏览器完成 Google OAuth 2.0 网页登录（`127.0.0.1` 随机端口回环回调 + `state` CSRF 校验 + PKCE `S256`）。回调处理先经由代理感知 HTTP 客户端完成 `oauth2.googleapis.com/token` 令牌交换与 `SecretStorage`（`aiStatusHub.gemini.oauthCredentials`）持久化，再向浏览器返回成功或带原因分类的失败页面，避免网页误报成功。`resolveToken()` 优先级依次为：`SecretStorage` → `~/.gemini/oauth_creds.json`（兼容 `GEMINI_CLI_HOME` / `GEMINI_DATA_DIR`）→ `GEMINI_API_KEY` / `GOOGLE_API_KEY`；当 OAuth `access_token` 临近过期或已过期且存在 `refresh_token` 时自动续期并回写。`signOut()` 仅删除插件私有 `SecretStorage` 凭据。不向日志写入凭据或响应正文。
+
+### gemini-pricing
+`src/providers/gemini/pricing.ts` 提供 USD 每百万 Token 官方参考价（`gemini4Neon`、`gemini4Carbon`、`gemini4Hydrogen`、`geminiHelium`、`gemini3_1Pro`、`gemini3Flash`、`gemini2_5Pro`、`gemini2_5Flash`、`gemini2_5FlashLite`、`gemini2_0Flash`、`gemini2_0FlashLite`），通过 `ConfigService.getPricing(..., 'gemini', ...)` 支持 `aiStatusHub.pricing.gemini.models.*` 与 `pricing.customModels` 覆盖。
+
+### gemini-ui
+`src/providers/gemini/ui.ts` 使用四角星标识 `✦`（在 `src/calc.ts` 的 `formatProviderLogo` 中渲染为内联 SVG），官方定价链接指向 `https://ai.google.dev/gemini-api/docs/pricing`。
+
+### gemini-agy-cli
+`src/providers/gemini/agyCli.ts` 自动探测本机官方 Antigravity CLI（`%LOCALAPPDATA%\agy\bin\agy.exe`、`~/.local/bin/agy` 或 `PATH` 中的 `agy`，负缓存 60 秒 TTL），通过 `execFile`（不经 shell、`windowsHide: true`、15 秒超时）调用 `agy usage --json`。当检测到 `agy` 可用时，`GeminiAuthProvider` 优先返回 `AGY_CLI_TOKEN`，点击登录通过 `vscode.window.createTerminal({ name, shellPath: executable, shellArgs: ['login'] })` 安全启动 `agy login`；`GeminiApiProvider` 走 `agy` 通道并默认 2 分钟缓存/轮询（`ConfigService.refreshIntervalSecondsFor('gemini') = 120`）。`parseAgyUsageOutput` 同时提取 Gemini 组的 5h/weekly 配额桶与 `3p`（Claude/GPT 第三方模型池，兼容 `[\s_./:-]` 分隔符）的 `thirdParty5hUsedPct` / `thirdPartyWeeklyUsedPct` 配额桶（过滤 `1970-01-01T00:00:00Z` 占位重置时间），在仪表盘与状态栏悬停气泡中独立展示。未安装 `agy` 时自动回退到浏览器 OAuth 与 Gemini CLI 通道。

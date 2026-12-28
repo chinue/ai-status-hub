@@ -60,32 +60,24 @@ export class ClaudePricingProvider implements IPricingProvider {
   readonly defaultModelName = 'claude-sonnet-4';
 
   getPricing(modelName: string): TokenPricing {
-    // Read from config so users can customize; config.getPricing handles model family mapping
+    // Read from config so users can customize; pass family defaults so ConfigService does not override with generic fallback.
     const m = modelName.toLowerCase();
     const key = pricingModelKey(m);
-    const newDefaults: Record<string, TokenPricing> = {
+    const defaultByKey: Record<string, TokenPricing> = {
       claudeFable5_2: DEFAULT_CLAUDE_PRICING.fable5_2,
       claudeFable5_1: DEFAULT_CLAUDE_PRICING.fable5_1,
+      claudeFable: DEFAULT_CLAUDE_PRICING.fable,
+      claudeOpus5_5: DEFAULT_CLAUDE_PRICING.opus5_5,
       claudeSonnet5_5: DEFAULT_CLAUDE_PRICING.sonnet5_5,
       claudeSonnet5: DEFAULT_CLAUDE_PRICING.sonnet5,
       claudeHaiku5_5: DEFAULT_CLAUDE_PRICING.haiku5_5,
     };
-    const cfgPricing = ConfigService.getInstance().getPricing(modelName, 'claude', newDefaults[key], key);
-    if (Object.prototype.hasOwnProperty.call(newDefaults, key)) return cfgPricing;
-    if (key === 'claudeFable') {
-      return { ...DEFAULT_CLAUDE_PRICING.fable, ...cfgPricing };
-    }
-    if (key === 'claudeOpus5_5') {
-      return { ...DEFAULT_CLAUDE_PRICING.opus5_5, ...cfgPricing };
-    }
-    if (m.includes('opus')) {
-      return { ...DEFAULT_CLAUDE_PRICING.opus, ...cfgPricing };
-    }
-    if (m.includes('haiku')) {
-      return { ...DEFAULT_CLAUDE_PRICING.haiku, ...cfgPricing };
-    }
-    // Default to sonnet pricing for anything else (including 'sonnet' and unknown models)
-    return { ...DEFAULT_CLAUDE_PRICING.sonnet, ...cfgPricing };
+    const defaults = defaultByKey[key]
+      ?? (m.includes('fable') || m.includes('mythos') ? DEFAULT_CLAUDE_PRICING.fable
+        : m.includes('opus') ? DEFAULT_CLAUDE_PRICING.opus
+          : m.includes('haiku') ? DEFAULT_CLAUDE_PRICING.haiku
+            : DEFAULT_CLAUDE_PRICING.sonnet);
+    return ConfigService.getInstance().getPricing(modelName, 'claude', defaults, key);
   }
 
   calculateCost(usage: TokenUsage, pricing: TokenPricing): number {

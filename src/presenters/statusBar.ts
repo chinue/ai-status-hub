@@ -98,7 +98,7 @@ export class StatusBarPresenter {
         this.itemWeekly.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
       } else if (!state.quota && !state.localEstimate) {
         this.stopUpdateAnimation();
-        if (['glm', 'volcengine', 'kimi', 'deepseek'].includes(state.activeProvider) && state.error) {
+        if (['glm', 'volcengine', 'kimi', 'deepseek', 'gemini'].includes(state.activeProvider) && state.error) {
           this.itemWeekly.text = `$(warning) ${this.displayName}: ${t(state.activeProvider === 'deepseek' ? 'deepseek.balanceUnavailableShort' : 'usage.quotaUnavailable')}`;
           this.itemWeekly.color = new vscode.ThemeColor('errorForeground');
         } else this.itemWeekly.text = `$(sync~spin) ${this.displayName}…`;
@@ -109,7 +109,7 @@ export class StatusBarPresenter {
         const changed = this.lastSeenWeeklyPct !== weeklyPct || this.lastSeenWindowPct !== windowPct;
         this.lastSeenWeeklyPct = weeklyPct;
         this.lastSeenWindowPct = windowPct;
-        this.itemWeekly.text = formatProviderStatus(state, icon, this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSeconds, this.config.effectiveLanguage, this.config.currencyForProvider(this.provider?.id ?? this.store.getState().activeProvider).symbol);
+        this.itemWeekly.text = formatProviderStatus(state, icon, this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSecondsFor(this.provider?.id ?? state.activeProvider), this.config.effectiveLanguage, this.config.currencyForProvider(this.provider?.id ?? this.store.getState().activeProvider).symbol);
         this.itemWeekly.color = remainingQuotaColor(100 - (state.quota?.has7dLimit === false ? windowPct : weeklyPct), [
           this.config.statusBarUtilizationColorLt20, this.config.statusBarUtilizationColorLt40,
           this.config.statusBarUtilizationColorLt60, this.config.statusBarUtilizationColorLt80,
@@ -259,7 +259,7 @@ export class StatusBarPresenter {
       return md;
     }
     const commandArgs = encodeURIComponent(JSON.stringify([this.provider?.id ?? state.activeProvider]));
-    const glmError = ['glm', 'volcengine', 'kimi', 'deepseek'].includes(state.activeProvider) ? state.error : undefined;
+    const glmError = ['glm', 'volcengine', 'kimi', 'deepseek', 'gemini'].includes(state.activeProvider) ? state.error : undefined;
 
     if (state.authStatus === 'missing' && !state.localEstimate && !state.quota) {
       md.appendMarkdown(`**${t('tooltip.title')}**\n\n${t('tooltip.notLoggedIn')}\n\n[$(key) ${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`);
@@ -341,6 +341,18 @@ export class StatusBarPresenter {
           parts.push(`<tr><td style="padding:2px 6px;"><strong>${t(q.monthlyCodeIsShared ? 'dashboard.kimiMonthCodeShare' : 'dashboard.kimiMonthCode')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.monthlyCodeUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;"><strong>${formatPercent(q.monthlyCodeUsedPct, 2)}</strong></td></tr>`);
           parts.push(`<tr><td style="padding:2px 6px;">${t(q.monthlyCodeIsShared ? 'kimi.monthlyExpiry' : 'tooltip.nextReset')}</td><td colspan="2">${fmtReportedResetTime(q.monthlyCodeResetAt)}</td></tr>`);
         }
+        if (q?.thirdParty5hUsedPct != null) {
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('dashboard.thirdParty5hWindow')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.thirdParty5hUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(q.thirdParty5hUsedPct, 2)}</strong></td></tr>`);
+          if (q.thirdParty5hResetAt != null && q.thirdParty5hResetAt > 0) {
+            parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${fmtReportedResetTime(q.thirdParty5hResetAt)}</td></tr>`);
+          }
+        }
+        if (q?.thirdPartyWeeklyUsedPct != null) {
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('dashboard.thirdParty7dWindow')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.thirdPartyWeeklyUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(q.thirdPartyWeeklyUsedPct, 2)}</strong></td></tr>`);
+          if (q.thirdPartyWeeklyResetAt != null && q.thirdPartyWeeklyResetAt > 0) {
+            parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${fmtReportedResetTime(q.thirdPartyWeeklyResetAt)}</td></tr>`);
+          }
+        }
         parts.push(`</table>`);
       }
       parts.push('');
@@ -420,12 +432,16 @@ export class StatusBarPresenter {
 
     // Start new animation — moon cycles while keeping the live percentage visible
     this.updateFrame = 0;
-    this.itemWeekly.text = formatProviderStatus(this.store.getState(), UPDATE_FRAMES[0], this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSeconds, this.config.effectiveLanguage, this.config.currencyForProvider(this.provider?.id ?? this.store.getState().activeProvider).symbol);
+    const animState = this.store.getState();
+    const animProviderId = this.provider?.id ?? animState.activeProvider;
+    this.itemWeekly.text = formatProviderStatus(animState, UPDATE_FRAMES[0], this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSecondsFor(animProviderId), this.config.effectiveLanguage, this.config.currencyForProvider(animProviderId).symbol);
     this.itemWeekly.show();
 
     this.updateAnimInterval = setInterval(() => {
       this.updateFrame = (this.updateFrame + 1) % UPDATE_FRAMES.length;
-      this.itemWeekly.text = formatProviderStatus(this.store.getState(), UPDATE_FRAMES[this.updateFrame], this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSeconds, this.config.effectiveLanguage, this.config.currencyForProvider(this.provider?.id ?? this.store.getState().activeProvider).symbol);
+      const tickState = this.store.getState();
+      const tickProviderId = this.provider?.id ?? tickState.activeProvider;
+      this.itemWeekly.text = formatProviderStatus(tickState, UPDATE_FRAMES[this.updateFrame], this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSecondsFor(tickProviderId), this.config.effectiveLanguage, this.config.currencyForProvider(tickProviderId).symbol);
     }, this.config.updateAnimationIntervalMs);
 
     this.updateAnimTimeout = setTimeout(() => {

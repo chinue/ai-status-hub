@@ -1,8 +1,8 @@
 {
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
-  "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, and Cursor",
-  "version": "0.6.101",
+  "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, Gemini, and Cursor",
+  "version": "0.7.7",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -73,6 +73,7 @@
             "volcengine",
             "deepseek",
             "autodl",
+            "gemini",
             "cursor"
           ],
           "default": "auto",
@@ -161,7 +162,7 @@
           "default": 300,
           "minimum": 30,
           "order": 30,
-          "description": "API refresh interval in seconds. Range: 30–∞. Long tick fetches quota from API."
+          "description": "API refresh interval in seconds. Range: 30–∞. Long tick fetches quota from API. When unset, Gemini defaults to 120s (2m)."
         },
         "aiStatusHub.shortRefreshIntervalSeconds": {
           "type": "number",
@@ -281,7 +282,7 @@
           ],
           "default": "auto",
           "order": 5,
-          "description": "Currency for cost display. auto: infer from provider (Codex/Claude/Cursor → USD, Kimi/GLM → CNY). USD: US Dollar. CNY: Chinese Yuan."
+          "description": "Currency for cost display. auto: infer from provider (Codex/Claude/Gemini/Cursor → USD, Kimi/GLM/Volcengine/DeepSeek/AutoDL → CNY). USD: US Dollar. CNY: Chinese Yuan."
         },
         "aiStatusHub.pricing.models.gpt6Astra.inputPerMillion": {
           "type": "number",
@@ -1147,6 +1148,7 @@
               "volcengine",
               "deepseek",
               "autodl",
+              "gemini",
               "cursor"
             ]
           },
@@ -1573,6 +1575,270 @@
           "default": null,
           "minimum": 0,
           "description": "DeepSeek 官方 deepseekProPeak 的 cacheCreatePerMillion（每百万 Token，使用配置币种）；留空采用官方 CNY/USD 峰谷费率。Official DeepSeek estimate override; leave unset for automatic rates."
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Neon.inputPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "Gemini 4 Neon input token price per million (USD). / Gemini 4 Neon 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Neon.outputPerMillion": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "description": "Gemini 4 Neon output token price per million (USD). / Gemini 4 Neon 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Neon.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "description": "Gemini 4 Neon cache-read token price per million (USD). / Gemini 4 Neon 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Neon.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 4 Neon cache-write token price per million (USD). / Gemini 4 Neon 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Carbon.inputPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "Gemini 4 Carbon input token price per million (USD). / Gemini 4 Carbon 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Carbon.outputPerMillion": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "description": "Gemini 4 Carbon output token price per million (USD). / Gemini 4 Carbon 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Carbon.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "description": "Gemini 4 Carbon cache-read token price per million (USD). / Gemini 4 Carbon 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Carbon.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 4 Carbon cache-write token price per million (USD). / Gemini 4 Carbon 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Hydrogen.inputPerMillion": {
+          "type": "number",
+          "default": 0.75,
+          "minimum": 0,
+          "description": "Gemini 4 Hydrogen input token price per million (USD). / Gemini 4 Hydrogen 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Hydrogen.outputPerMillion": {
+          "type": "number",
+          "default": 3.75,
+          "minimum": 0,
+          "description": "Gemini 4 Hydrogen output token price per million (USD). / Gemini 4 Hydrogen 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Hydrogen.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.075,
+          "minimum": 0,
+          "description": "Gemini 4 Hydrogen cache-read token price per million (USD). / Gemini 4 Hydrogen 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini4Hydrogen.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 4 Hydrogen cache-write token price per million (USD). / Gemini 4 Hydrogen 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.geminiHelium.inputPerMillion": {
+          "type": "number",
+          "default": 0.75,
+          "minimum": 0,
+          "description": "Gemini Helium input token price per million (USD). / Gemini Helium 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.geminiHelium.outputPerMillion": {
+          "type": "number",
+          "default": 3.75,
+          "minimum": 0,
+          "description": "Gemini Helium output token price per million (USD). / Gemini Helium 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.geminiHelium.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.075,
+          "minimum": 0,
+          "description": "Gemini Helium cache-read token price per million (USD). / Gemini Helium 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.geminiHelium.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini Helium cache-write token price per million (USD). / Gemini Helium 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3_1Pro.inputPerMillion": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "Gemini 3 / 3.1 Pro input token price per million (USD). / Gemini 3 / 3.1 Pro 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3_1Pro.outputPerMillion": {
+          "type": "number",
+          "default": 12,
+          "minimum": 0,
+          "description": "Gemini 3 / 3.1 Pro output token price per million (USD). / Gemini 3 / 3.1 Pro 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3_1Pro.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.2,
+          "minimum": 0,
+          "description": "Gemini 3 / 3.1 Pro cache-read token price per million (USD). / Gemini 3 / 3.1 Pro 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3_1Pro.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 3 / 3.1 Pro cache-write token price per million (USD). / Gemini 3 / 3.1 Pro 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3Flash.inputPerMillion": {
+          "type": "number",
+          "default": 0.75,
+          "minimum": 0,
+          "description": "Gemini 3 Flash input token price per million (USD). / Gemini 3 Flash 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3Flash.outputPerMillion": {
+          "type": "number",
+          "default": 3.75,
+          "minimum": 0,
+          "description": "Gemini 3 Flash output token price per million (USD). / Gemini 3 Flash 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3Flash.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.075,
+          "minimum": 0,
+          "description": "Gemini 3 Flash cache-read token price per million (USD). / Gemini 3 Flash 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini3Flash.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 3 Flash cache-write token price per million (USD). / Gemini 3 Flash 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Pro.inputPerMillion": {
+          "type": "number",
+          "default": 1.25,
+          "minimum": 0,
+          "description": "Gemini 2.5 Pro input token price per million (USD). / Gemini 2.5 Pro 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Pro.outputPerMillion": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "description": "Gemini 2.5 Pro output token price per million (USD). / Gemini 2.5 Pro 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Pro.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.125,
+          "minimum": 0,
+          "description": "Gemini 2.5 Pro cache-read token price per million (USD). / Gemini 2.5 Pro 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Pro.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 2.5 Pro cache-write token price per million (USD). / Gemini 2.5 Pro 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Flash.inputPerMillion": {
+          "type": "number",
+          "default": 0.3,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash input token price per million (USD). / Gemini 2.5 Flash 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Flash.outputPerMillion": {
+          "type": "number",
+          "default": 2.5,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash output token price per million (USD). / Gemini 2.5 Flash 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Flash.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.03,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash cache-read token price per million (USD). / Gemini 2.5 Flash 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5Flash.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash cache-write token price per million (USD). / Gemini 2.5 Flash 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5FlashLite.inputPerMillion": {
+          "type": "number",
+          "default": 0.1,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash-Lite input token price per million (USD). / Gemini 2.5 Flash-Lite 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5FlashLite.outputPerMillion": {
+          "type": "number",
+          "default": 0.4,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash-Lite output token price per million (USD). / Gemini 2.5 Flash-Lite 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5FlashLite.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.01,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash-Lite cache-read token price per million (USD). / Gemini 2.5 Flash-Lite 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_5FlashLite.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 2.5 Flash-Lite cache-write token price per million (USD). / Gemini 2.5 Flash-Lite 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0Flash.inputPerMillion": {
+          "type": "number",
+          "default": 0.1,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash input token price per million (USD). / Gemini 2.0 Flash 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0Flash.outputPerMillion": {
+          "type": "number",
+          "default": 0.4,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash output token price per million (USD). / Gemini 2.0 Flash 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0Flash.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.025,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash cache-read token price per million (USD). / Gemini 2.0 Flash 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0Flash.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash cache-write token price per million (USD). / Gemini 2.0 Flash 每百万缓存写入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0FlashLite.inputPerMillion": {
+          "type": "number",
+          "default": 0.075,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash-Lite input token price per million (USD). / Gemini 2.0 Flash-Lite 每百万输入 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0FlashLite.outputPerMillion": {
+          "type": "number",
+          "default": 0.3,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash-Lite output token price per million (USD). / Gemini 2.0 Flash-Lite 每百万输出 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0FlashLite.cacheReadPerMillion": {
+          "type": "number",
+          "default": 0.0075,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash-Lite cache-read token price per million (USD). / Gemini 2.0 Flash-Lite 每百万缓存命中 token 价格（USD）。"
+        },
+        "aiStatusHub.pricing.gemini.models.gemini2_0FlashLite.cacheCreatePerMillion": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Gemini 2.0 Flash-Lite cache-write token price per million (USD). / Gemini 2.0 Flash-Lite 每百万缓存写入 token 价格（USD）。"
         }
       }
     }

@@ -41,6 +41,11 @@ export interface UnifiedQuota {
   /** Claude's optional, model-scoped Fable weekly quota. */
   fableWeeklyUsedPct?: number;
   fableWeeklyResetAt?: number;
+  /** Antigravity third-party (Claude/GPT) optional 5h and weekly quotas. */
+  thirdParty5hUsedPct?: number;
+  thirdParty5hResetAt?: number;
+  thirdPartyWeeklyUsedPct?: number;
+  thirdPartyWeeklyResetAt?: number;
   /** False when the provider exposes only a weekly quota. Undefined preserves legacy behavior. */
   has5hLimit?: boolean;
   /** False when the provider does not report a weekly quota. */

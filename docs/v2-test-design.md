@@ -1066,3 +1066,7 @@ codexUsage.test.ts 新增 Codex third-party model isolation 共 6 项回归：is
 ## Codex 混合日志（0.6.101）
 
 calc.test.ts 覆盖未校准返回 null。codexUsage.test.ts 验证第三方及异常窗口过滤、周窗口在 primary、5 小时在 secondary、缺失与零用量、连续刷新及无额度时保留成本。modelPricing.test.ts 验证 Kimi 自定义费率、固定汇率换算和 GPT 完整别名排除。
+
+## Gemini CLI 用量检测（0.6.102）
+
+`test/gemini.test.ts` 覆盖 26 项单元测试：Provider 注册/UI/USD 币种与配置、Gemini / Antigravity 模型定价键与 Claude 费率复用、中英双语字典、`GeminiAuthProvider` 的 `agy` CLI 优先探测、浏览器 OAuth 回环登录（PKCE + state 校验 + SecretStorage 持久化 + signOut）、令牌交换网络失败时浏览器返回失败页、代理 URL 解析与 `NO_PROXY` 排除、过期自动 `refresh_token` 续期、本地 `oauth_creds.json` 与 API Key 回退及异常容错、`parseAgyUsageOutput` 对 `command.data.groups[].buckets[]`、`3p` 过滤与占位时间处理、`parseGeminiQuotaResponse` 的日配额桶与双窗口映射、`GeminiApiProvider` 的 `agy` CLI 通道/缓存/未登录状态与 `loadCodeAssist` + `onboardUser` + `retrieveUserQuota` 链路/403 分类，以及 `GeminiLocalParser` 的 Antigravity 三端 `transcript.jsonl` 发现/不扣除缓存/跨端去重/增量追加、Gemini CLI JSONL 增量追加与旧版 JSON 解析。

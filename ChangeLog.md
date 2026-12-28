@@ -1,5 +1,134 @@
 # ChangeLog
 
+## [0.7.7] - 2026-12-28
+
+### Fixed
+
+- **修复第二轮复查发现的 5 项 Medium 与 5 项 Low 问题**：
+  - `src/presenters/statusBar.ts`：三处 `formatProviderStatus()` 改用 `refreshIntervalSecondsFor(providerId)`，使 Gemini 状态栏过期阈值与默认 120s 轮询一致。
+  - `src/presenters/dashboard.ts`：`cacheTtlSeconds` 改用 `refreshIntervalSecondsFor(state.activeProvider)`，Gemini 默认显示 `Cache TTL: 2m`。
+  - `src/providers/gemini/http.ts`：代理 `CONNECT` 后若信号刚好 abort 先销毁 `socket`；`NO_PROXY` 剥离端口时兼容裸 IPv6（如 `::1`）。
+  - `src/providers/gemini/auth.ts`：回调结束改用 `closeIdleConnections()` 避免截断浏览器 HTML 响应；`resolveToken()` 在无其他凭据时保留 `'expired'` 状态。
+  - `src/providers/gemini/localParser.ts`：增量追加 `lineCount` 改为 `baseLine + result.lineCount`，正确计入被跳过的超大行。
+  - `src/providers/gemini/agyCli.ts`：`ENOENT` 异常时同步设置 `negativeCacheUntil`。
+  - `package.json`、`docs/v2-provider-abstraction.md` & `test/gemini.test.ts`：同步文档中的 2 分钟缓存与 11 个模型定价键说明、补充 `refreshIntervalSeconds` 描述及默认单价一致性断言。
+
+### 验证
+
+- 类型检查、644 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.6] - 2026-12-28
+
+### Changed
+
+- **Gemini 默认 CLI 额度查询频率从 5 分钟改为 2 分钟**（`src/config.ts`、`src/services/scheduler.ts`、`src/providers/gemini/api.ts`）
+  - 未显式设置 `aiStatusHub.refreshIntervalSeconds` 时，Gemini 默认每 120 秒拉取一次 `agy usage --json`，并将内存缓存 TTL 同步缩短为 2 分钟；其他模型仍保持 5 分钟默认间隔。
+
+### Fixed
+
+- **修复双 Agent 代码审查发现的 High / Medium / Low 问题**：
+  - `src/presenters/statusBar.ts`：`buildTooltip()` 补齐 `'gemini'` 错误展示；`thirdParty*ResetAt` 增加 `> 0` 校验。
+  - `src/presenters/dashboard.ts`：`thirdParty*ResetAt` 增加 `> 0` 校验；隐藏 `row-third-party-*` 时重置旧文本与进度条宽度。
+  - `package.json`：补齐 `gemini4Neon`、`gemini4Carbon`、`gemini4Hydrogen`、`geminiHelium` 共 16 项定价配置键，并更新 `aiStatusHub.currency` 描述。
+  - `src/providers/gemini/auth.ts`：`agy login` 改用 `shellPath` + `shellArgs` 避免跨平台与注入问题；过期且无法刷新的 OAuth token 返回 `undefined` 以允许回退；`state` 改用 `timingSafeEqual`；回调页加 `Connection: close` 并调用 `closeAllConnections`；`!this.secrets` 不再静默返回成功；终端标题接入 i18n；读文件日志仅输出 error code。
+  - `src/providers/claude/pricing.ts`：`getPricing` 为各模型家族传入 `defaults` 避免被 `ConfigService` 兜底价覆盖，并补充 `mythos` 映射。
+  - `src/providers/gemini/agyCli.ts`：`3p`/`gemini` 分类正则兼容 `[\s_./:-]` 分隔符；负缓存增加 60 秒 TTL。
+  - `src/providers/gemini/localParser.ts`：增量追加 `fallbackId` 改用真实 `lineCount`；`dispose()` 清理 `fileStates`。
+  - `src/providers/gemini/http.ts` & `api.ts`：`signal.aborted` 提前 reject；代理 `CONNECT` 加超时；响应体限 4 MiB；`NO_PROXY` 兼容端口；`parseResetMs` 过滤占位时间；403 鉴权类 reason 标记 `authFailed: true`。
+  - `docs/CODING_STANDARDS.md` & `test/gemini.test.ts`：补充磁盘只读探测例外说明、修正过时测试描述并新增定价键/间隔/回退/分隔符回归测试。
+
+### 验证
+
+- 类型检查、644 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.5] - 2026-12-28
+
+### Added
+
+- **新增 Antigravity Claude/GPT（`3p`）官方配额进度条**（`src/providers/gemini/agyCli.ts`、`src/providers/base/types.ts`、`src/types.ts`、`src/presenters/dashboard.ts`、`src/presenters/statusBar.ts`、`src/i18n.ts`、`test/gemini.test.ts`）
+  - `parseAgyUsageOutput` 同时解析 `3p`（Claude/GPT）组的 5H 和 7D 剩余比例及重置时间。
+  - 在 Gemini 仪表盘 `CURRENT USAGE` 及状态栏悬停气泡中新增 `Claude/GPT · 5H` 与 `Claude/GPT · 7D` 进度条（含 75%/90% 颜色预警与重置时间）。
+
+### 验证
+
+- 类型检查、642 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.4] - 2026-12-28
+
+### Added
+
+- **Gemini 本地用量统计覆盖 Antigravity 三端会话**（`src/providers/gemini/localParser.ts`、`src/providers/gemini/pricing.ts`、`src/calc.ts`、`src/providers/registry.ts`、`test/gemini.test.ts`）
+  - 扫描 `~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain/<id>/.system_generated/logs/transcript.jsonl`，同时保留兼容 Gemini CLI `tmp/*/chats/session-*.json(l)`。
+  - 新增 `parseAntigravityTranscriptRecord`，直接将 `input_tokens` 记为未缓存输入（不扣除 `cache_read_tokens`），使用 `agy:<conversationId>#<step_index>` 跨端去重，并支持流式增量追加读取。
+  - 补充 `gemini-4-neon`、`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-helium` 定价键；Antigravity 会话中使用的 Claude 模型自动复用 `ClaudePricingProvider` 官方美元费率。
+
+### 验证
+
+- 类型检查、642 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.3] - 2026-12-28
+
+### Added
+
+- **支持通过 Antigravity CLI (`agy usage --json`) 获取 Gemini 官方配额**（`src/providers/gemini/agyCli.ts`、`auth.ts`、`api.ts`、`index.ts`、`src/i18n.ts`、`test/gemini.test.ts`）
+  - 自动探测本机 `agy` 可执行文件（`%LOCALAPPDATA%\agy\bin\agy.exe`、`~/.local/bin/agy` 及 `PATH`），通过 `execFile`（无 shell、Windows 隐藏窗口）安全执行 `agy usage --json` 获取 5 小时与每周精确剩余比例及重置时间。
+  - 优先提取 Gemini 分组桶（自动过滤 `3p` 第三方桶与 `1970-01-01` 占位重置时间），保留 5 分钟内存缓存；未登录时点击仪表盘登录按钮可直接拉起终端执行 `agy login`。未安装 `agy` 时向下兼容浏览器 OAuth 流程。
+
+### 验证
+
+- 类型检查、641 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.2] - 2026-12-28
+
+### Fixed
+
+- **优化 Gemini `retrieveUserQuota` HTTP 403 处理与回退**（`src/providers/gemini/api.ts`、`src/i18n.ts`、`test/gemini.test.ts`）
+  - 升级 `User-Agent` 至 `GeminiCLI/0.25.0`，并在环境变量 `GOOGLE_CLOUD_PROJECT` 触发 403 时自动回退至 `loadCodeAssist` 返回的托管项目重试。
+  - 区分 HTTP 401（认证失效）与 HTTP 403（权限/账号资格/地区受限），不再将 403 误标为需重新登录；提取 Google RPC 安全错误码（如 `PERMISSION_DENIED`、`VALIDATION_REQUIRED`、`SERVICE_DISABLED`）并在输出频道记录 `loadCodeAssist` 项目与层级状态，便于直接定位原因。
+
+### 验证
+
+- 类型检查、639 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.1] - 2026-12-28
+
+### Fixed
+
+- **修复 Gemini 网页登录后换取令牌或查询配额报错问题**（`src/providers/gemini/http.ts`、`src/providers/gemini/auth.ts`、`src/providers/gemini/api.ts`、`src/i18n.ts`、`test/gemini.test.ts`）
+  - 新增零依赖 HTTPS 代理隧道支持（自动读取 VS Code `http.proxy` 及环境变量 `HTTPS_PROXY` / `HTTP_PROXY`，遵守 `NO_PROXY` 且强制 TLS 校验），解决代理环境下浏览器可完成 Google 登录但插件后台无法访问 `oauth2.googleapis.com` 和 `cloudcode-pa.googleapis.com` 的问题。
+  - 修复 OAuth 回调时序：先完成 `oauth2.googleapis.com/token` 令牌交换与 `SecretStorage` 持久化，再向浏览器返回成功页或具体失败原因，避免网页误报成功而 VS Code 报错。
+  - `GeminiApiProvider` 在 `loadCodeAssist` 未返回 `cloudaicompanionProject` 时自动尝试 `onboardUser` 兜底，并在 `AI Status Hub` 输出频道记录无敏感信息的阶段与错误码诊断日志。
+
+### 验证
+
+- 类型检查、637 项测试、生产编译及 VSIX 打包通过。
+
+## [0.6.103] - 2026-12-28
+
+### Changed
+
+- **Gemini 改用浏览器 Google OAuth 网页登录**（`src/providers/gemini/auth.ts`、`src/i18n.ts`、`test/gemini.test.ts`）
+  - 点击仪表盘登录按钮直接打开浏览器完成 Google OAuth 2.0（PKCE + 本地回环回调 + state 校验）授权，无需安装或运行 Gemini CLI。
+  - 授权凭据安全保存在 VS Code `SecretStorage`（`aiStatusHub.gemini.oauthCredentials`），支持过期前通过 `refresh_token` 自动续期，退出登录时仅清除插件私有凭据；仍兼容读取本机 `~/.gemini/oauth_creds.json` 与 `GEMINI_API_KEY`。
+
+### 验证
+
+- 类型检查、634 项测试、生产编译及 VSIX 打包通过。
+
+## [0.6.102] - 2026-12-28
+
+### Added
+
+- **Gemini CLI 用量检测支持**（`src/providers/gemini/`、`src/providers/registry.ts`、`src/calc.ts`、`src/config.ts`、`src/presenters/statusBar.ts`、`src/presenters/dashboard.ts`、`src/i18n.ts`、`package.json`）
+  - 新增 `GeminiAuthProvider`，读取 `~/.gemini/oauth_creds.json`（支持 `GEMINI_CLI_HOME` / `GEMINI_DATA_DIR`）并回退 `GEMINI_API_KEY` / `GOOGLE_API_KEY`，支持终端引导 `gemini` CLI 登录。
+  - 新增 `GeminiApiProvider`，通过 Google Cloud Code Assist (`loadCodeAssist` + `retrieveUserQuota`) 查询 OAuth 官方配额百分比与重置时间，支持 5 分钟内存缓存和手动刷新清缓存。
+  - 新增 `GeminiLocalParser`，兼容 `~/.gemini/tmp/*/chats/session-*.jsonl`（流式增量追加）与旧版 `session-*.json` 会话日志，自动扣除缓存避免重复计入输入，合并思考/工具 token 至输出并遵循 `dataRetentionDays`。
+  - 新增 `GeminiPricingProvider` 及 `aiStatusHub.pricing.gemini.models.*` USD 定价配置（覆盖 Gemini 3 / 3.1 Pro、3 Flash、2.5 Pro/Flash/Flash-Lite、2.0 Flash/Flash-Lite），注册状态栏勾选与仪表盘展示及中英双语提示。
+
+### 验证
+
+- 类型检查、631 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.6.101] - 2026-12-26
 
 ### Fixed

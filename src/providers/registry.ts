@@ -12,6 +12,7 @@ import { createVolcengineProvider } from './volcengine';
 import { createGlmProvider } from './glm';
 import { createDeepseekProvider } from './deepseek';
 import { createAutoDLProvider } from './autodl';
+import { createGeminiProvider } from './gemini';
 import { createCursorProvider } from './cursor';
 
 export interface ProviderInfo {
@@ -29,6 +30,7 @@ const PROVIDERS: ProviderInfo[] = [
   { id: 'volcengine', displayName: '火山', displayNameZh: '火山', create: createVolcengineProvider },
   { id: 'deepseek', displayName: 'DeepSeek', displayNameZh: 'DeepSeek', create: createDeepseekProvider },
   { id: 'autodl', displayName: 'AutoDL', displayNameZh: 'AutoDL', create: createAutoDLProvider },
+  { id: 'gemini', displayName: 'Gemini', displayNameZh: 'Gemini', create: createGeminiProvider },
   { id: 'cursor', displayName: 'Cursor', displayNameZh: 'Cursor', create: createCursorProvider },
 ];
 
@@ -54,6 +56,8 @@ export async function detectProvider(): Promise<string> {
     { id: 'codex', dir: path.join(home, '.codex', 'sessions') },
     { id: 'kimi', dir: path.join(home, '.kimi', 'sessions') },
     { id: 'claude', dir: path.join(home, '.claude') },
+    { id: 'gemini', dir: path.join(home, '.gemini', 'antigravity', 'brain') },
+    { id: 'gemini', dir: path.join(home, '.gemini', 'tmp') },
   ];
 
   for (const check of checks) {

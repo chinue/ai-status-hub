@@ -33,7 +33,7 @@ export class Scheduler {
   private readonly config = ConfigService.getInstance();
 
   private get longMs(): number {
-    return this.config.refreshIntervalSeconds * 1000;
+    return this.config.refreshIntervalSecondsFor(this.currentProviderId()) * 1000;
   }
 
   constructor(

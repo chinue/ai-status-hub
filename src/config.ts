@@ -115,6 +115,22 @@ export class ConfigService {
     return Math.max(30, this.cfg.get<number>('refreshIntervalSeconds', 300));
   }
 
+  refreshIntervalSecondsFor(providerId: string): number {
+    try {
+      const inspected = this.cfg.inspect?.<number>('refreshIntervalSeconds');
+      const hasExplicit = inspected && [
+        inspected.workspaceFolderLanguageValue,
+        inspected.workspaceLanguageValue,
+        inspected.globalLanguageValue,
+        inspected.workspaceFolderValue,
+        inspected.workspaceValue,
+        inspected.globalValue,
+      ].some(v => typeof v === 'number' && Number.isFinite(v));
+      if (!hasExplicit && providerId === 'gemini') return 120;
+    } catch { /* fall back to default setting */ }
+    return this.refreshIntervalSeconds;
+  }
+
   get shortRefreshIntervalSeconds(): number {
     return Math.max(1, Math.min(60, this.cfg.get<number>('shortRefreshIntervalSeconds', 5)));
   }
@@ -155,6 +171,7 @@ export class ConfigService {
       case 'volcengine': return 'glm-5.3-flash';
       case 'deepseek': return 'deepseek-flash';
       case 'autodl': return AUTODL_MODEL;
+      case 'gemini': return 'gemini-2.5-pro';
       case 'cursor': return 'cursor-fast';
       case 'codex':
       default: return 'gpt-5';
@@ -179,6 +196,7 @@ export class ConfigService {
         return { code: 'CNY', symbol: '¥' };
       case 'codex':
       case 'claude':
+      case 'gemini':
       case 'cursor':
       default:
         return { code: 'USD', symbol: '$' };
@@ -324,6 +342,7 @@ export class ConfigService {
       case 'volcengine': return 'https://ark.volcengine.com/region:cn-beijing/docs/model-pricing';
       case 'autodl':
       case 'deepseek': return 'https://api-docs.deepseek.com/zh-cn/quick_start/pricing/';
+      case 'gemini': return 'https://ai.google.dev/gemini-api/docs/pricing';
       case 'cursor': return 'https://cursor.com/pricing';
       case 'codex':
       default: return 'https://developers.openai.com/api/docs/pricing';

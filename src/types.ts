@@ -25,6 +25,11 @@ export interface QuotaData {
   /** Claude's optional, model-scoped Fable weekly quota. */
   fableWeeklyUsedPct?: number;
   fableWeeklyResetAt?: number;
+  /** Antigravity third-party (Claude/GPT) optional 5h and weekly quotas. */
+  thirdParty5hUsedPct?: number;
+  thirdParty5hResetAt?: number;
+  thirdPartyWeeklyUsedPct?: number;
+  thirdPartyWeeklyResetAt?: number;
   /** False when the provider exposes only a weekly quota. Undefined preserves legacy behavior. */
   has5hLimit?: boolean;
   /** False when the provider does not report a weekly quota. */
@@ -255,6 +260,12 @@ export interface KimiUsageData {
   has5hLimit?: boolean;
   has7dLimit: boolean;
   hasFable7dLimit: boolean;
+  hasThirdParty5hLimit?: boolean;
+  utilizationThirdParty5h?: number;
+  resetInThirdParty5hText?: string;
+  hasThirdParty7dLimit?: boolean;
+  utilizationThirdParty7d?: number;
+  resetInThirdParty7dText?: string;
   providerType: string;
 
   // Local JSONL aggregate
