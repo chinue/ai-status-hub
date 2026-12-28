@@ -798,6 +798,24 @@ export function formatMemorySize(bytes: number): string {
   return bytes + ' B';
 }
 
+/** Clamp a local aggregation window start so missing/placeholder or >window resets never push start to >= now. */
+export function resolveLocalWindowStart(resetAtMs: number | undefined, windowMs: number, nowMs = Date.now()): number {
+  if (typeof resetAtMs !== 'number' || !Number.isFinite(resetAtMs) || resetAtMs <= 0) {
+    return nowMs - windowMs;
+  }
+  const start = resetAtMs - windowMs;
+  return start >= nowMs ? nowMs - windowMs : start;
+}
+
+/** Resolve third-party (Claude/GPT) quota percentage, resetting to 0 once its reset timestamp passes. */
+export function resolveThirdPartyPct(usedPct: number | undefined, resetAtMs: number | undefined, nowMs = Date.now()): number | undefined {
+  if (typeof usedPct !== 'number' || !Number.isFinite(usedPct)) return undefined;
+  if (typeof resetAtMs === 'number' && Number.isFinite(resetAtMs) && resetAtMs > 0 && resetAtMs <= nowMs) {
+    return 0;
+  }
+  return Math.max(0, Math.min(100, usedPct));
+}
+
 /** Format both quota windows in one provider status cell. */
 export function formatProviderStatus(state: AppState, icon: string, name: string, mode: 'percent' | 'absolute', now = Date.now(), refreshIntervalSeconds = 300, locale?: Locale, currencySymbol?: string): string {
   if (!hasQuotaData(state)) {
@@ -820,7 +838,12 @@ export function formatProviderStatus(state: AppState, icon: string, name: string
     return `${icon} ${name}: ${t('deepseek.balanceIcon')}${fmtCurrency(quota.balance.total, quota.balance.currency === 'USD' ? '$' : '¥')}${quota.balance.isAvailable ? '' : ' $(warning)'}${billingPct}${indicators}`;
   }
   if (quota?.has5hLimit === false && quota.has7dLimit === false) {
-    return `${icon} ${name}: ${formatPercent(quota.monthlyUsedPct ?? quota.monthlyCodeUsedPct ?? 0, 2)}${indicators}`;
+    const fallbackPct = quota.monthlyUsedPct
+      ?? quota.monthlyCodeUsedPct
+      ?? resolveThirdPartyPct(quota.thirdPartyWeeklyUsedPct, quota.thirdPartyWeeklyResetAt, now)
+      ?? resolveThirdPartyPct(quota.thirdParty5hUsedPct, quota.thirdParty5hResetAt, now)
+      ?? 0;
+    return `${icon} ${name}: ${formatPercent(fallbackPct, 2)}${indicators}`;
   }
   if (quota?.has7dLimit === false) return `${icon} ${name}:5️⃣ ${windowText}${indicators}`;
   const shortCell = quota?.has5hLimit === false ? '' : ` | 5️⃣ ${windowText}`;

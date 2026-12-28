@@ -13,7 +13,7 @@ import { AutoDLWebApi } from '../providers/autodl/webApi';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
 import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
-import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
+import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, resolveLocalWindowStart, resolveThirdPartyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { formatAutoDLBilling, usesDailyCostWindows } from '../calc';
 import { HistoryService } from '../services/historyService';
 import {
@@ -326,24 +326,29 @@ export class DashboardPanel {
       const w = deepseekCalendarWindows(now);
       return { window5hStart: w.dayStart, window7dStart: w.weekStart };
     }
+    const isGemini = state.activeProvider === 'gemini';
     const anchors = state.windowAnchors;
     if (anchors?.providerId === state.activeProvider) {
       return {
-        window5hStart: state.activeProvider === 'glm' || state.quota?.has5hLimit === false
+        window5hStart: state.activeProvider === 'glm' || state.quota?.has5hLimit === false || (isGemini && anchors.window5hStartMs >= now)
           ? now - WINDOW_5H_MS : anchors.window5hStartMs,
-        window7dStart: state.quota?.has7dLimit === false
+        window7dStart: state.quota?.has7dLimit === false || (isGemini && anchors.window7dStartMs >= now)
           ? now - WINDOW_7D_MS : anchors.window7dStartMs,
       };
     }
     const quota = state.quota;
     if (quota) {
-      const effectiveWindowReset = resolveResetTime(quota.windowResetAt, WINDOW_5H_MS, now).resetAt;
-      const effectiveWeeklyReset = resolveResetTime(quota.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
+      const effectiveWindowReset = isGemini && quota.windowResetAt <= 0
+        ? 0 : resolveResetTime(quota.windowResetAt, WINDOW_5H_MS, now).resetAt;
+      const effectiveWeeklyReset = isGemini && quota.weeklyResetAt <= 0
+        ? 0 : resolveResetTime(quota.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
       return {
         window5hStart: state.activeProvider === 'glm' || quota.has5hLimit === false
-          ? now - WINDOW_5H_MS : effectiveWindowReset - WINDOW_5H_MS,
+          ? now - WINDOW_5H_MS
+          : isGemini ? resolveLocalWindowStart(effectiveWindowReset, WINDOW_5H_MS, now) : effectiveWindowReset - WINDOW_5H_MS,
         window7dStart: quota.has7dLimit === false
-          ? now - WINDOW_7D_MS : effectiveWeeklyReset - WINDOW_7D_MS,
+          ? now - WINDOW_7D_MS
+          : isGemini ? resolveLocalWindowStart(effectiveWeeklyReset, WINDOW_7D_MS, now) : effectiveWeeklyReset - WINDOW_7D_MS,
       };
     }
     return {
@@ -439,12 +444,16 @@ export class DashboardPanel {
       has7dLimit: !!quota && quota.weeklyLimit > 0,
       hasFable7dLimit: isClaude && hasQuotaData(state),
       hasThirdParty5hLimit: hasQuotaData(state) && quota?.thirdParty5hUsedPct != null,
-      utilizationThirdParty5h: quota?.thirdParty5hUsedPct != null ? quota.thirdParty5hUsedPct / 100 : undefined,
+      utilizationThirdParty5h: quota?.thirdParty5hUsedPct != null
+        ? (resolveThirdPartyPct(quota.thirdParty5hUsedPct, quota.thirdParty5hResetAt, now) ?? 0) / 100
+        : undefined,
       resetInThirdParty5hText: quota?.thirdParty5hResetAt != null && quota.thirdParty5hResetAt > 0
         ? t('tooltip.nextReset') + ' ' + fmtReportedResetTime(quota.thirdParty5hResetAt, now)
         : undefined,
       hasThirdParty7dLimit: hasQuotaData(state) && quota?.thirdPartyWeeklyUsedPct != null,
-      utilizationThirdParty7d: quota?.thirdPartyWeeklyUsedPct != null ? quota.thirdPartyWeeklyUsedPct / 100 : undefined,
+      utilizationThirdParty7d: quota?.thirdPartyWeeklyUsedPct != null
+        ? (resolveThirdPartyPct(quota.thirdPartyWeeklyUsedPct, quota.thirdPartyWeeklyResetAt, now) ?? 0) / 100
+        : undefined,
       resetInThirdParty7dText: quota?.thirdPartyWeeklyResetAt != null && quota.thirdPartyWeeklyResetAt > 0
         ? t('tooltip.nextReset') + ' ' + fmtReportedResetTime(quota.thirdPartyWeeklyResetAt, now)
         : undefined,

@@ -177,12 +177,39 @@ export class GeminiLocalParser implements ILocalUsageProvider {
       : sessionsRoots
         ? [sessionsRoots]
         : defaultGeminiSessionRoots();
+    const resolvedRoots = new Set(this.sessionsRoots.map(r => path.resolve(r)));
     this.fileIndex = LocalUsageService.createFileIndex(
       this.sessionsRoots,
       name => /^transcript\.jsonl$/i.test(name) || /^session-.+\.jsonl?$/i.test(name),
-      5,
-      // Explicitly allow `.system_generated` where Antigravity stores transcript.jsonl logs.
-      (_dir, name) => !name.startsWith('.') || name === '.system_generated',
+      3,
+      (dir, name) => {
+        const base = path.basename(dir).toLowerCase();
+        const lower = name.toLowerCase();
+        // Prune Antigravity brain trees strictly to: brain/<convId>/.system_generated/logs
+        if (resolvedRoots.has(path.resolve(dir)) && base === 'brain') {
+          return !lower.startsWith('.');
+        }
+        const parentBase = path.basename(path.dirname(dir)).toLowerCase();
+        if (parentBase === 'brain' && resolvedRoots.has(path.resolve(path.dirname(dir)))) {
+          return lower === '.system_generated';
+        }
+        if (base === '.system_generated') {
+          return lower === 'logs';
+        }
+        if (base === 'logs' || base === 'chats') {
+          return false;
+        }
+        // Prune Gemini CLI tmp trees strictly to: tmp/<projectHash>/chats
+        if (resolvedRoots.has(path.resolve(dir)) && base === 'tmp') {
+          return !lower.startsWith('.');
+        }
+        if (parentBase === 'tmp' && resolvedRoots.has(path.resolve(path.dirname(dir)))) {
+          return lower === 'chats';
+        }
+        // Custom test roots: skip irrelevant Antigravity temp subdirectories (steps/scratch)
+        if (lower === 'steps' || lower === 'scratch') return false;
+        return !lower.startsWith('.') || lower === '.system_generated';
+      },
     );
   }
 
@@ -209,8 +236,8 @@ export class GeminiLocalParser implements ILocalUsageProvider {
 
     for (const filePath of files) {
       const fileState = filePath.toLowerCase().endsWith('.jsonl')
-        ? await this.updateJsonlFileState(filePath)
-        : await this.updateJsonFileState(filePath);
+        ? await this.updateJsonlFileState(filePath, retentionStart)
+        : await this.updateJsonFileState(filePath, retentionStart);
       for (const entry of fileState.entries) {
         if (entry.messageId) {
           if (seenMessageIds.has(entry.messageId)) continue;
@@ -242,13 +269,19 @@ export class GeminiLocalParser implements ILocalUsageProvider {
     this.fileStates.clear();
   }
 
-  private async updateJsonlFileState(filePath: string): Promise<FileState> {
+  private async updateJsonlFileState(filePath: string, retentionStart: number): Promise<FileState> {
     const existing = this.fileStates.get(filePath);
     const stat = await this.readStat(filePath, existing);
     if (!stat) return existing ?? { mtimeMs: 0, size: 0, entries: [] };
     if (existing && existing.mtimeMs === stat.mtimeMs && existing.ctimeMs === stat.ctimeMs
       && existing.ino === stat.ino && existing.size === stat.size) {
       return existing;
+    }
+    // Skip cold files whose last modification predates the retention window.
+    if (stat.mtimeMs < retentionStart) {
+      const coldState: FileState = { ...stat, entries: [], lineCount: 0 };
+      this.fileStates.set(filePath, coldState);
+      return coldState;
     }
 
     const append = existing && existing.ino === stat.ino && existing.size < stat.size && existing.endsWithNewline
@@ -289,13 +322,18 @@ export class GeminiLocalParser implements ILocalUsageProvider {
     return fileState;
   }
 
-  private async updateJsonFileState(filePath: string): Promise<FileState> {
+  private async updateJsonFileState(filePath: string, retentionStart: number): Promise<FileState> {
     const existing = this.fileStates.get(filePath);
     const stat = await this.readStat(filePath, existing);
     if (!stat) return existing ?? { mtimeMs: 0, size: 0, entries: [] };
     if (existing && existing.mtimeMs === stat.mtimeMs && existing.ctimeMs === stat.ctimeMs
       && existing.ino === stat.ino && existing.size === stat.size) {
       return existing;
+    }
+    if (stat.mtimeMs < retentionStart) {
+      const coldState: FileState = { ...stat, entries: [] };
+      this.fileStates.set(filePath, coldState);
+      return coldState;
     }
     if (stat.size > MAX_JSON_FILE_BYTES) {
       log(`Gemini session file exceeds 32 MiB limit, skipping: ${filePath}`);

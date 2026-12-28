@@ -162,11 +162,8 @@ export function parseAgyUsageOutput(stdout: string, nowMs = Date.now()): Unified
   const geminiOnly = parsed.filter(b => b.isGemini);
   const nonThirdParty = parsed.filter(b => !b.isThirdParty);
   const thirdPartyOnly = parsed.filter(b => b.isThirdParty);
-  const pool = geminiOnly.length > 0
-    ? geminiOnly
-    : nonThirdParty.length > 0
-      ? nonThirdParty
-      : parsed;
+  // Never let third-party (Claude/GPT) buckets masquerade as primary Gemini quota.
+  const pool = geminiOnly.length > 0 ? geminiOnly : nonThirdParty;
 
   const weeklyBuckets = pool.filter(b => b.isWeekly);
   const shortBuckets = pool.filter(b => !b.isWeekly);
@@ -229,18 +226,23 @@ function getCandidateExecutables(env: NodeJS.ProcessEnv): string[] {
   return [...new Set(candidates)];
 }
 
-function isAuthErrorText(text: string): boolean {
+export function isAgyAuthErrorText(text: string): boolean {
   return /not\s+logged\s+in|not\s+authenticated|sign\s+in|login\s+required|unauthorized|unauthenticated|agy\s+login/i.test(text);
 }
 
 export class AgyCliRunner implements IAgyCliRunner {
   private cachedExec: string | null | undefined = undefined;
   private negativeCacheUntil = 0;
+  private resolveInFlight: Promise<string | undefined> | null = null;
+  private usageInFlight: Promise<AgyUsageExecResult> | null = null;
 
   constructor(private readonly env: NodeJS.ProcessEnv = process.env) {}
 
   invalidate(): void {
-    this.cachedExec = undefined;
+    // Only clear negative cache; a verified executable path auto-invalidates on ENOENT.
+    if (this.cachedExec === null) {
+      this.cachedExec = undefined;
+    }
     this.negativeCacheUntil = 0;
   }
 
@@ -251,69 +253,92 @@ export class AgyCliRunner implements IAgyCliRunner {
     if (this.cachedExec === null && Date.now() < this.negativeCacheUntil) {
       return undefined;
     }
-
-    for (const candidate of getCandidateExecutables(this.env)) {
-      if (path.isAbsolute(candidate)) {
-        try {
-          await fs.access(candidate);
-        } catch {
-          continue;
-        }
-      }
-      try {
-        await execFileAsync(candidate, ['--version'], {
-          timeout: VERSION_TIMEOUT_MS,
-          maxBuffer: 256 * 1024,
-          windowsHide: true,
-          env: this.env,
-        });
-        this.cachedExec = candidate;
-        return candidate;
-      } catch {
-        // try next candidate
-      }
+    if (this.resolveInFlight) {
+      return this.resolveInFlight;
     }
 
-    this.cachedExec = null;
-    this.negativeCacheUntil = Date.now() + 60_000;
-    return undefined;
+    this.resolveInFlight = (async () => {
+      for (const candidate of getCandidateExecutables(this.env)) {
+        if (path.isAbsolute(candidate)) {
+          try {
+            await fs.access(candidate);
+          } catch {
+            continue;
+          }
+        }
+        try {
+          await execFileAsync(candidate, ['--version'], {
+            timeout: VERSION_TIMEOUT_MS,
+            maxBuffer: 256 * 1024,
+            windowsHide: true,
+            env: this.env,
+          });
+          this.cachedExec = candidate;
+          return candidate;
+        } catch {
+          // try next candidate
+        }
+      }
+
+      this.cachedExec = null;
+      this.negativeCacheUntil = Date.now() + 60_000;
+      return undefined;
+    })().finally(() => {
+      this.resolveInFlight = null;
+    });
+
+    return this.resolveInFlight;
   }
 
   async fetchUsage(): Promise<AgyUsageExecResult> {
-    const executable = await this.resolveExecutable();
-    if (!executable) {
-      return { ok: false, notFound: true };
+    if (this.usageInFlight) {
+      return this.usageInFlight;
     }
 
-    try {
-      const { stdout, stderr } = await execFileAsync(executable, ['usage', '--json'], {
-        timeout: USAGE_TIMEOUT_MS,
-        maxBuffer: MAX_BUFFER_BYTES,
-        windowsHide: true,
-        env: this.env,
-      });
-      if (stdout && stdout.trim()) {
-        return { ok: true, stdout };
-      }
-      if (stderr && isAuthErrorText(stderr)) {
-        return { ok: false, authRequired: true };
-      }
-      return { ok: false, errorCode: 'EMPTY_OUTPUT' };
-    } catch (err) {
-      const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string };
-      if (e.code === 'ENOENT') {
-        this.cachedExec = null;
-        this.negativeCacheUntil = Date.now() + 60_000;
+    this.usageInFlight = (async (): Promise<AgyUsageExecResult> => {
+      const executable = await this.resolveExecutable();
+      if (!executable) {
         return { ok: false, notFound: true };
       }
-      const combined = `${e.stderr ?? ''} ${e.stdout ?? ''}`;
-      if (isAuthErrorText(combined)) {
-        log('Gemini agy CLI requires login');
-        return { ok: false, authRequired: true };
+
+      try {
+        const { stdout, stderr } = await execFileAsync(executable, ['usage', '--json'], {
+          timeout: USAGE_TIMEOUT_MS,
+          maxBuffer: MAX_BUFFER_BYTES,
+          windowsHide: true,
+          env: this.env,
+        });
+        if (stdout && stdout.trim()) {
+          if (!parseAgyUsageOutput(stdout) && isAgyAuthErrorText(`${stdout} ${stderr ?? ''}`)) {
+            log('Gemini agy CLI reported auth required on stdout');
+            return { ok: false, authRequired: true };
+          }
+          return { ok: true, stdout };
+        }
+        if (stderr && isAgyAuthErrorText(stderr)) {
+          return { ok: false, authRequired: true };
+        }
+        return { ok: false, errorCode: 'EMPTY_OUTPUT' };
+      } catch (err) {
+        const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string };
+        if (e.code === 'ENOENT') {
+          this.cachedExec = null;
+          this.negativeCacheUntil = Date.now() + 60_000;
+          return { ok: false, notFound: true };
+        }
+        const combined = `${e.stderr ?? ''} ${e.stdout ?? ''}`;
+        if (isAgyAuthErrorText(combined)) {
+          log('Gemini agy CLI requires login');
+          return { ok: false, authRequired: true };
+        }
+        const code = typeof e.code === 'string' || typeof e.code === 'number' ? String(e.code) : 'EXEC_FAILED';
+        log(`Gemini agy CLI usage failed: ${code}`);
+        return { ok: false, errorCode: code };
       }
-      const code = typeof e.code === 'string' || typeof e.code === 'number' ? String(e.code) : 'EXEC_FAILED';
-      log(`Gemini agy CLI usage failed: ${code}`);
-      return { ok: false, errorCode: code };
-    }
+    })().finally(() => {
+      this.usageInFlight = null;
+    });
+
+    return this.usageInFlight;
   }
 }

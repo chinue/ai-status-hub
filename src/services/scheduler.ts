@@ -15,6 +15,7 @@ import {
   codexRateLimitsToQuota,
   codexWeeklyStart,
   createLinearEstimator,
+  resolveLocalWindowStart,
   resolveResetTime,
 } from '../calc';
 
@@ -62,9 +63,15 @@ export class Scheduler {
     }
     return {
       providerId,
-      window5hStartMs: Math.round((providerId === 'glm' ? updatedAt : window5hResetAtMs) - WINDOW_5H_MS),
+      window5hStartMs: Math.round(providerId === 'glm'
+        ? updatedAt - WINDOW_5H_MS
+        : providerId === 'gemini'
+          ? resolveLocalWindowStart(window5hResetAtMs, WINDOW_5H_MS, updatedAt)
+          : window5hResetAtMs - WINDOW_5H_MS),
       window5hResetAtMs: Math.round(window5hResetAtMs),
-      window7dStartMs: Math.round(window7dResetAtMs - WINDOW_7D_MS),
+      window7dStartMs: Math.round(providerId === 'gemini'
+        ? resolveLocalWindowStart(window7dResetAtMs, WINDOW_7D_MS, updatedAt)
+        : window7dResetAtMs - WINDOW_7D_MS),
       window7dResetAtMs: Math.round(window7dResetAtMs),
       updatedAt: Math.round(updatedAt),
       source,
@@ -96,8 +103,10 @@ export class Scheduler {
     if (state.quota) {
       return this.anchorsFromResets(
         providerId,
-        state.quota.has5hLimit === false ? now : resolveResetTime(state.quota.windowResetAt, WINDOW_5H_MS, now).resetAt,
-        state.quota.has7dLimit === false ? now : resolveResetTime(state.quota.weeklyResetAt, WINDOW_7D_MS, now).resetAt,
+        state.quota.has5hLimit === false || (providerId === 'gemini' && state.quota.windowResetAt <= 0)
+          ? now : resolveResetTime(state.quota.windowResetAt, WINDOW_5H_MS, now).resetAt,
+        state.quota.has7dLimit === false || (providerId === 'gemini' && state.quota.weeklyResetAt <= 0)
+          ? now : resolveResetTime(state.quota.weeklyResetAt, WINDOW_7D_MS, now).resetAt,
         now,
         'fallback',
       );
@@ -577,12 +586,14 @@ export class Scheduler {
         ).resetAt,
       };
     }
-    const windowResetAt = quotaData.has5hLimit === false ? now : quotaData.windowResetAt > 0
-      ? quotaData.windowResetAt
-      : resolveResetTime(quotaData.windowResetAt, WINDOW_5H_MS, now).resetAt;
-    const weeklyResetAt = quotaData.has7dLimit === false ? now : quotaData.weeklyResetAt > 0
-      ? quotaData.weeklyResetAt
-      : resolveResetTime(quotaData.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
+    const windowResetAt = quotaData.has5hLimit === false || (providerId === 'gemini' && quotaData.windowResetAt <= 0)
+      ? now : quotaData.windowResetAt > 0
+        ? quotaData.windowResetAt
+        : resolveResetTime(quotaData.windowResetAt, WINDOW_5H_MS, now).resetAt;
+    const weeklyResetAt = quotaData.has7dLimit === false || (providerId === 'gemini' && quotaData.weeklyResetAt <= 0)
+      ? now : quotaData.weeklyResetAt > 0
+        ? quotaData.weeklyResetAt
+        : resolveResetTime(quotaData.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
     const anchors = anchorOverride ?? this.anchorsFromResets(
       providerId,
       windowResetAt,

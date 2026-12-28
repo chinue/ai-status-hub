@@ -2,7 +2,7 @@
 // AGENTS: err->try-catch | retention->dataRetentionDays | disk-OK
 
 import { UsageEntry } from '../types';
-import { deepseekCalendarWindows, isCodexOfficialModel, isGpt56SolPromotion, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, usesDailyCostWindows } from '../calc';
+import { deepseekCalendarWindows, isCodexOfficialModel, isGpt56SolPromotion, isVolcenginePeak, claudeLogProvider, parseClineSessionUsage, resolveLocalWindowStart, usesDailyCostWindows } from '../calc';
 import * as fs from 'fs/promises';
 import { createReadStream, watch, FSWatcher } from 'fs';
 import { createHash } from 'crypto';
@@ -76,6 +76,19 @@ export class LocalUsageService {
           const watcher = watch(root, { recursive: true, persistent: false }, (event, filename) => {
             if (watchers.get(root) !== watcher) return;
             if (event === 'rename' || filename == null) {
+              if (typeof filename === 'string' && descend) {
+                const segs = filename.split(/[\\/]+/).filter(Boolean);
+                let curDir = root;
+                let relevant = true;
+                for (let i = 0; i < segs.length - 1; i++) {
+                  if (i >= maxDepth || !descend(curDir, segs[i])) {
+                    relevant = false;
+                    break;
+                  }
+                  curDir = path.join(curDir, segs[i]);
+                }
+                if (!relevant) return;
+              }
               // Reopen after rediscovery: renamed/deleted roots can leave native handles unusable.
               watchers.delete(root); invalidate(); close(watcher);
             }
@@ -431,10 +444,14 @@ export class LocalUsageService {
     const todayStart = calendar?.dayStart ?? new Date().setHours(0, 0, 0, 0);
     const day24hAgo = now - 24 * 3600 * 1000;
     // GLM credits recover per request after five hours, not as a fixed reset bucket.
+    const isGemini = this.provider.id === 'gemini';
     const window5hStart = calendar ? calendar.dayStart : this.provider.id === 'glm' ? now - 5 * 3600 * 1000
-      : opts?.windowResetAtMs ? opts.windowResetAtMs - 5 * 3600 * 1000 : day24hAgo;
+      : isGemini ? resolveLocalWindowStart(opts?.windowResetAtMs, 5 * 3600 * 1000, now)
+        : opts?.windowResetAtMs ? opts.windowResetAtMs - 5 * 3600 * 1000 : day24hAgo;
     const window7dStart = calendar?.weekStart ?? opts?.weeklyStartMs
-      ?? ((opts?.weeklyResetAtMs || now) - 7 * 24 * 3600 * 1000);
+      ?? (isGemini
+        ? resolveLocalWindowStart(opts?.weeklyResetAtMs, 7 * 24 * 3600 * 1000, now)
+        : ((opts?.weeklyResetAtMs || now) - 7 * 24 * 3600 * 1000));
     const cycleStart = opts?.cycleStartMs ?? window7dStart;
 
     const entries: UsageEntry[] = [];

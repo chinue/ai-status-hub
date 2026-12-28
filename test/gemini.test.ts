@@ -11,9 +11,15 @@ import { GeminiApiProvider, parseGeminiQuotaResponse, extractGoogleErrorReason }
 import { GeminiLocalParser, defaultGeminiSessionRoots, normalizeGeminiModel, parseAntigravityTranscriptRecord, parseGeminiMessageRecord } from '../src/providers/gemini/localParser';
 import { GeminiPricingProvider, DEFAULT_GEMINI_PRICING } from '../src/providers/gemini/pricing';
 import { ClaudePricingProvider } from '../src/providers/claude/pricing';
-import { formatProviderLogo, normalizeStatusBarProviders, pricingModelKey } from '../src/calc';
+import { formatProviderLogo, normalizeStatusBarProviders, pricingModelKey, resolveLocalWindowStart, resolveThirdPartyPct } from '../src/calc';
 import { ConfigService } from '../src/config';
 import { makeT } from '../src/i18n';
+
+const noAgyCli: IAgyCliRunner = {
+  resolveExecutable: async () => undefined,
+  fetchUsage: async () => ({ ok: false, notFound: true }),
+  invalidate: () => {},
+};
 
 describe('Gemini provider', () => {
   describe('registration, UI, and pricing', () => {
@@ -32,9 +38,13 @@ describe('Gemini provider', () => {
 
       const config = ConfigService.getInstance();
       expect(config.currencyForProvider('gemini')).to.deep.equal({ code: 'USD', symbol: '$' });
-      config.setActiveProviderId('gemini');
-      expect(config.defaultModelName).to.equal('gemini-2.5-pro');
-      expect(config.pricingOfficialUrl).to.include('ai.google.dev');
+      try {
+        config.setActiveProviderId('gemini');
+        expect(config.defaultModelName).to.equal('gemini-2.5-pro');
+        expect(config.pricingOfficialUrl).to.include('ai.google.dev');
+      } finally {
+        config.setActiveProviderId('codex');
+      }
     });
 
     it('maps Gemini model names to pricing keys and computes USD costs', () => {
@@ -77,6 +87,19 @@ describe('Gemini provider', () => {
       }
       expect(ConfigService.getInstance().refreshIntervalSecondsFor('gemini')).to.equal(120);
       expect(ConfigService.getInstance().refreshIntervalSecondsFor('codex')).to.equal(300);
+
+      // Local window clamping prevents zeroed stats when resetAt is 0 or > window duration
+      const now = 1_750_000_000_000;
+      const fiveHours = 5 * 3600 * 1000;
+      const sevenDays = 7 * 24 * 3600 * 1000;
+      expect(resolveLocalWindowStart(0, sevenDays, now)).to.equal(now - sevenDays);
+      expect(resolveLocalWindowStart(now + 12 * 3600 * 1000, fiveHours, now)).to.equal(now - fiveHours);
+      expect(resolveLocalWindowStart(now + 3 * 3600 * 1000, fiveHours, now)).to.equal(now - 2 * 3600 * 1000);
+
+      // Third-party quota percentage resets to 0 after resetAt passes
+      expect(resolveThirdPartyPct(75, now + 60_000, now)).to.equal(75);
+      expect(resolveThirdPartyPct(75, now - 1_000, now)).to.equal(0);
+      expect(resolveThirdPartyPct(75, 0, now)).to.equal(75);
     });
 
     it('provides bilingual translations for Gemini messages', () => {
@@ -107,7 +130,7 @@ describe('Gemini provider', () => {
         JSON.stringify({ access_token: 'ya29.valid', expiry_date: Date.now() + 3600_000 }),
         'utf-8',
       );
-      const auth = new GeminiAuthProvider(tmpDir, {});
+      const auth = new GeminiAuthProvider({ geminiHome: tmpDir, env: {}, agyCli: noAgyCli });
       expect(await auth.resolveToken()).to.equal('ya29.valid');
       expect(auth.getCredentialType()).to.equal('oauth');
       expect(auth.getAuthStatus()).to.equal('unknown');
@@ -119,7 +142,7 @@ describe('Gemini provider', () => {
         JSON.stringify({ access_token: 'ya29.expired', expiry_date: Date.now() - 60_000 }),
         'utf-8',
       );
-      const auth = new GeminiAuthProvider(tmpDir, {});
+      const auth = new GeminiAuthProvider({ geminiHome: tmpDir, env: {}, agyCli: noAgyCli });
       expect(await auth.resolveToken()).to.equal(undefined);
       expect(auth.getCredentialType()).to.equal('unknown');
       expect(auth.getAuthStatus()).to.equal('expired');
@@ -131,20 +154,20 @@ describe('Gemini provider', () => {
         JSON.stringify({ access_token: 'ya29.expired', expiry_date: Date.now() - 60_000 }),
         'utf-8',
       );
-      const auth = new GeminiAuthProvider(tmpDir, { GEMINI_API_KEY: 'AIza-fallback' });
+      const auth = new GeminiAuthProvider({ geminiHome: tmpDir, env: { GEMINI_API_KEY: 'AIza-fallback' }, agyCli: noAgyCli });
       expect(await auth.resolveToken()).to.equal('AIza-fallback');
       expect(auth.getCredentialType()).to.equal('api-key');
     });
 
     it('falls back to GEMINI_API_KEY when OAuth file is absent', async () => {
-      const auth = new GeminiAuthProvider(tmpDir, { GEMINI_API_KEY: 'AIza-test-key' });
+      const auth = new GeminiAuthProvider({ geminiHome: tmpDir, env: { GEMINI_API_KEY: 'AIza-test-key' }, agyCli: noAgyCli });
       expect(await auth.resolveToken()).to.equal('AIza-test-key');
       expect(auth.getCredentialType()).to.equal('api-key');
     });
 
     it('handles missing or malformed credentials safely', async () => {
       await fs.writeFile(path.join(tmpDir, 'oauth_creds.json'), '{not-json', 'utf-8');
-      const auth = new GeminiAuthProvider(tmpDir, {});
+      const auth = new GeminiAuthProvider({ geminiHome: tmpDir, env: {}, agyCli: noAgyCli });
       expect(await auth.resolveToken()).to.equal(undefined);
       expect(auth.getAuthStatus()).to.equal('missing');
     });
@@ -175,6 +198,7 @@ describe('Gemini provider', () => {
       const auth = new GeminiAuthProvider({
         geminiHome: tmpDir,
         env: {},
+        agyCli: noAgyCli,
         fetchImpl: mockFetch as any,
         loginTimeoutMs: 5000,
         openExternal: async (url) => {
@@ -212,6 +236,7 @@ describe('Gemini provider', () => {
       const auth = new GeminiAuthProvider({
         geminiHome: tmpDir,
         env: {},
+        agyCli: noAgyCli,
         loginTimeoutMs: 5000,
         openExternal: async (url) => {
           const parsed = new URL(url);
@@ -234,6 +259,7 @@ describe('Gemini provider', () => {
       const auth = new GeminiAuthProvider({
         geminiHome: tmpDir,
         env: {},
+        agyCli: noAgyCli,
         loginTimeoutMs: 5000,
         fetchImpl: async () => {
           const err = new Error('connect ETIMEDOUT') as NodeJS.ErrnoException;
@@ -303,6 +329,7 @@ describe('Gemini provider', () => {
       const auth = new GeminiAuthProvider({
         geminiHome: tmpDir,
         env: {},
+        agyCli: noAgyCli,
         fetchImpl: mockFetch as any,
       });
       auth.initSecrets(secrets);
@@ -380,7 +407,7 @@ describe('Gemini provider', () => {
         return {
           status: 200,
           text: async () => JSON.stringify({
-            buckets: [{ modelId: 'gemini-2.5-pro', remainingFraction: 0.8, resetTime: '2026-12-29T00:00:00Z' }],
+            buckets: [{ modelId: 'gemini-2.5-pro', remainingFraction: 0.8, resetTime: new Date(Date.now() + 4 * 3600_000).toISOString() }],
           }),
         };
       };
@@ -445,7 +472,7 @@ describe('Gemini provider', () => {
         return {
           status: 200,
           text: async () => JSON.stringify({
-            buckets: [{ modelId: 'gemini-2.5-pro', remainingFraction: 0.5, resetTime: '2026-12-29T00:00:00Z' }],
+            buckets: [{ modelId: 'gemini-2.5-pro', remainingFraction: 0.5, resetTime: new Date(Date.now() + 4 * 3600_000).toISOString() }],
           }),
         };
       };
@@ -477,7 +504,7 @@ describe('Gemini provider', () => {
         return {
           status: 200,
           text: async () => JSON.stringify({
-            buckets: [{ modelId: 'gemini-2.5-pro', remainingFraction: 0.9, resetTime: '2026-12-29T00:00:00Z' }],
+            buckets: [{ modelId: 'gemini-2.5-pro', remainingFraction: 0.9, resetTime: new Date(Date.now() + 4 * 3600_000).toISOString() }],
           }),
         };
       };
@@ -564,16 +591,32 @@ describe('Gemini provider', () => {
       }), now);
       expect(dotted!.windowUsedPct).to.be.closeTo(10, 1e-6);
       expect(dotted!.thirdParty5hUsedPct).to.be.closeTo(50, 1e-6);
+
+      // Third-party-only payload must not masquerade as primary Gemini quota
+      const tpOnly = parseAgyUsageOutput(JSON.stringify({
+        buckets: [
+          { id: '3p-5h', remaining_fraction: 0.4, reset_time: '2026-12-28T16:00:00Z' },
+          { id: '3p-weekly', remaining_fraction: 0.7, reset_time: '2027-01-03T12:00:00Z' },
+        ],
+      }), now);
+      expect(tpOnly!.has5hLimit).to.equal(false);
+      expect(tpOnly!.has7dLimit).to.equal(false);
+      expect(tpOnly!.thirdParty5hUsedPct).to.be.closeTo(60, 1e-6);
+      expect(tpOnly!.thirdPartyWeeklyUsedPct).to.be.closeTo(30, 1e-6);
     });
 
     it('prefers agy CLI in GeminiAuthProvider and fetches/caches quota via GeminiApiProvider', async () => {
       let fetchCalls = 0;
       let requireAuth = false;
+      let stdoutAuthError = false;
+      const shortReset = new Date(Date.now() + 4 * 3600_000).toISOString();
+      const weeklyReset = new Date(Date.now() + 5 * 24 * 3600_000).toISOString();
       const mockAgy: IAgyCliRunner = {
         resolveExecutable: async () => 'C:\\Users\\test\\AppData\\Local\\agy\\bin\\agy.exe',
         fetchUsage: async () => {
           fetchCalls++;
           if (requireAuth) return { ok: false, authRequired: true };
+          if (stdoutAuthError) return { ok: true, stdout: 'Not logged in. Run agy login' };
           return {
             ok: true,
             stdout: JSON.stringify({
@@ -582,8 +625,8 @@ describe('Gemini provider', () => {
                   groups: [{
                     id: 'gemini',
                     buckets: [
-                      { id: 'gemini-5h', remaining_fraction: 0.65, reset_time: '2026-12-28T17:00:00Z' },
-                      { id: 'gemini-weekly', remaining_fraction: 0.85, reset_time: '2027-01-03T12:00:00Z' },
+                      { id: 'gemini-5h', remaining_fraction: 0.65, reset_time: shortReset },
+                      { id: 'gemini-weekly', remaining_fraction: 0.85, reset_time: weeklyReset },
                     ],
                   }],
                 },
@@ -598,7 +641,7 @@ describe('Gemini provider', () => {
       const token = await auth.resolveToken();
       expect(token).to.equal(AGY_CLI_TOKEN);
 
-      const api = new GeminiApiProvider(undefined, {}, mockAgy);
+      const api = new GeminiApiProvider(undefined, {}, mockAgy, ok => auth.setAgyAuthenticated(ok));
       const first = await api.fetchQuota(token!);
       expect(first.ok).to.equal(true);
       expect(first.data!.windowUsedPct).to.be.closeTo(35, 1e-6);
@@ -610,13 +653,21 @@ describe('Gemini provider', () => {
       expect(second.ok).to.equal(true);
       expect(fetchCalls).to.equal(1);
 
+      // Stdout unauthenticated text with exit code 0 triggers authFailed
+      stdoutAuthError = true;
+      api.invalidateCache();
+      const stdoutErrRes = await api.fetchQuota(token!);
+      expect(stdoutErrRes.ok).to.equal(false);
+      expect(stdoutErrRes.authFailed).to.equal(true);
+      stdoutAuthError = false;
+
       // Auth required after invalidation
       requireAuth = true;
       api.invalidateCache();
       const third = await api.fetchQuota(token!);
       expect(third.ok).to.equal(false);
       expect(third.authFailed).to.equal(true);
-      expect(fetchCalls).to.equal(2);
+      expect(fetchCalls).to.equal(3);
     });
   });
 

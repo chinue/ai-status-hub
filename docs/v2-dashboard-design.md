@@ -1131,3 +1131,7 @@ DeepSeek 曲线标题显示为 `1D curve ¥4.98/¥6.02`，7D 同样处理；本�
 ### Codex reset
 
 Codex 仪表盘在周额度 Reset 下显示可点击的 AIHOT 预计提前重置时段。与状态栏共用 Codex Store 的预告，切换模型隐藏。关闭面板不影响状态栏刷新。
+
+### Gemini / Antigravity 配额与 3p 进度条（0.7.5–0.7.8）
+
+Gemini 仪表盘在 `CURRENT USAGE` 中复用短标签进度条展示 `Claude/GPT · 5H` 与 `Claude/GPT · 7D`（由 `agy usage --json` 的 `3p` 桶驱动），经 `resolveThirdPartyPct` 在跨过重置时间后自动归零；无数据或切换模型时隐藏并清空旧 DOM 文本与宽度。`Cache TTL` 通过 `refreshIntervalSecondsFor('gemini')` 默认显示 `2m`。

@@ -12,7 +12,7 @@ import {
   computeUtilization, formatPercent, formatPercentPadded, formatProviderStatus, remainingQuotaColor,
   fmtHours, fmtTokens, fmtCost, fmtDateTime, fmtResetTime, fmtReportedResetTime,
   buildMiniBar, drawBorderTable, deepseekCalendarWindows,
-  resolveWeeklyPct, resolveWindowPct,
+  resolveWeeklyPct, resolveWindowPct, resolveThirdPartyPct,
   resolveAuthDisplayMode, hasQuotaData,
 } from '../calc';
 import { AppState, AutoDLWebsiteSnapshot, DeepseekDailyCostSnapshot } from '../types';
@@ -110,7 +110,13 @@ export class StatusBarPresenter {
         this.lastSeenWeeklyPct = weeklyPct;
         this.lastSeenWindowPct = windowPct;
         this.itemWeekly.text = formatProviderStatus(state, icon, this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSecondsFor(this.provider?.id ?? state.activeProvider), this.config.effectiveLanguage, this.config.currencyForProvider(this.provider?.id ?? this.store.getState().activeProvider).symbol);
-        this.itemWeekly.color = remainingQuotaColor(100 - (state.quota?.has7dLimit === false ? windowPct : weeklyPct), [
+        const nowMs = Date.now();
+        const tpColorPct = resolveThirdPartyPct(state.quota?.thirdPartyWeeklyUsedPct, state.quota?.thirdPartyWeeklyResetAt, nowMs)
+          ?? resolveThirdPartyPct(state.quota?.thirdParty5hUsedPct, state.quota?.thirdParty5hResetAt, nowMs);
+        const colorPct = state.quota?.has5hLimit === false && state.quota?.has7dLimit === false
+          ? (state.quota.monthlyUsedPct ?? state.quota.monthlyCodeUsedPct ?? tpColorPct ?? 0)
+          : state.quota?.has7dLimit === false ? windowPct : weeklyPct;
+        this.itemWeekly.color = remainingQuotaColor(100 - colorPct, [
           this.config.statusBarUtilizationColorLt20, this.config.statusBarUtilizationColorLt40,
           this.config.statusBarUtilizationColorLt60, this.config.statusBarUtilizationColorLt80,
           this.config.statusBarUtilizationColorGte80,
@@ -342,13 +348,15 @@ export class StatusBarPresenter {
           parts.push(`<tr><td style="padding:2px 6px;">${t(q.monthlyCodeIsShared ? 'kimi.monthlyExpiry' : 'tooltip.nextReset')}</td><td colspan="2">${fmtReportedResetTime(q.monthlyCodeResetAt)}</td></tr>`);
         }
         if (q?.thirdParty5hUsedPct != null) {
-          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('dashboard.thirdParty5hWindow')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.thirdParty5hUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(q.thirdParty5hUsedPct, 2)}</strong></td></tr>`);
+          const tp5hPct = resolveThirdPartyPct(q.thirdParty5hUsedPct, q.thirdParty5hResetAt) ?? 0;
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('dashboard.thirdParty5hWindow')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(tp5hPct / 100)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(tp5hPct, 2)}</strong></td></tr>`);
           if (q.thirdParty5hResetAt != null && q.thirdParty5hResetAt > 0) {
             parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${fmtReportedResetTime(q.thirdParty5hResetAt)}</td></tr>`);
           }
         }
         if (q?.thirdPartyWeeklyUsedPct != null) {
-          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('dashboard.thirdParty7dWindow')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(q.thirdPartyWeeklyUsedPct / 100)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(q.thirdPartyWeeklyUsedPct, 2)}</strong></td></tr>`);
+          const tp7dPct = resolveThirdPartyPct(q.thirdPartyWeeklyUsedPct, q.thirdPartyWeeklyResetAt) ?? 0;
+          parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('dashboard.thirdParty7dWindow')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(tp7dPct / 100)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(tp7dPct, 2)}</strong></td></tr>`);
           if (q.thirdPartyWeeklyResetAt != null && q.thirdPartyWeeklyResetAt > 0) {
             parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${fmtReportedResetTime(q.thirdPartyWeeklyResetAt)}</td></tr>`);
           }

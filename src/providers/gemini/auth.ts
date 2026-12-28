@@ -120,6 +120,8 @@ export class GeminiAuthProvider implements IAuthProvider {
   private readonly openExternal: (url: string) => PromiseLike<boolean> | boolean;
   private readonly loginTimeoutMs: number;
   private readonly agyCli: IAgyCliRunner;
+  private loginInFlight: Promise<boolean> | null = null;
+  private agyAuthFailed = false;
 
   constructor(
     geminiHomeOrOptions?: string | GeminiAuthOptions,
@@ -151,14 +153,19 @@ export class GeminiAuthProvider implements IAuthProvider {
     return path.join(home, 'oauth_creds.json');
   }
 
+  setAgyAuthenticated(authenticated: boolean): void {
+    this.agyAuthFailed = !authenticated;
+  }
+
   async resolveToken(): Promise<string | undefined> {
     if (this.cachedToken && (this.cachedExpiryMs === 0 || Date.now() + REFRESH_BUFFER_MS < this.cachedExpiryMs)) {
       return this.cachedToken;
     }
 
     // 0. Antigravity CLI (`agy`) when installed (uses `agy usage --json` directly)
+    // If `agy` recently reported not-logged-in, check whether browser/CLI OAuth credentials exist first.
     const agyExec = await this.agyCli.resolveExecutable();
-    if (agyExec) {
+    if (agyExec && !this.agyAuthFailed) {
       this.cachedToken = AGY_CLI_TOKEN;
       this.cachedExpiryMs = 0;
       this.credentialType = 'oauth';
@@ -181,6 +188,15 @@ export class GeminiAuthProvider implements IAuthProvider {
       const token = await this.resolveOAuthCreds(fileCreds, false);
       if (token) return token;
       if (this.lastStatus === 'expired') sawExpired = true;
+    }
+
+    // If `agy` is installed and no valid OAuth fallback was found, keep `agy` as primary channel.
+    if (agyExec) {
+      this.cachedToken = AGY_CLI_TOKEN;
+      this.cachedExpiryMs = 0;
+      this.credentialType = 'oauth';
+      this.lastStatus = 'ok';
+      return AGY_CLI_TOKEN;
     }
 
     // 3. API Key fallback (local usage works; official Code Assist quota requires OAuth)
@@ -209,6 +225,16 @@ export class GeminiAuthProvider implements IAuthProvider {
   }
 
   async startLoginFlow(): Promise<boolean> {
+    if (this.loginInFlight) {
+      return this.loginInFlight;
+    }
+    this.loginInFlight = this.runLoginFlow().finally(() => {
+      this.loginInFlight = null;
+    });
+    return this.loginInFlight;
+  }
+
+  private async runLoginFlow(): Promise<boolean> {
     const t = makeT(ConfigService.getInstance().effectiveLanguage);
 
     // Prefer Antigravity CLI login when `agy` is installed
@@ -392,6 +418,7 @@ export class GeminiAuthProvider implements IAuthProvider {
 
   private async startAgyCliLoginFlow(executable: string): Promise<boolean> {
     const t = makeT(ConfigService.getInstance().effectiveLanguage);
+    let closeDisposable: vscode.Disposable | undefined;
     try {
       const terminal = vscode.window.createTerminal({
         name: t('gemini.agyLoginTerminalName'),
@@ -401,11 +428,24 @@ export class GeminiAuthProvider implements IAuthProvider {
       terminal.show();
       void vscode.window.showInformationMessage(t('gemini.agyLoginStarted'));
 
+      let terminalClosed = false;
+      let wakeClose: (() => void) | null = null;
+      closeDisposable = vscode.window.onDidCloseTerminal?.((closed) => {
+        if (closed === terminal) {
+          terminalClosed = true;
+          wakeClose?.();
+        }
+      });
+
       const deadline = Date.now() + Math.min(this.loginTimeoutMs, 120_000);
-      while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 3000));
+      while (Date.now() < deadline && !terminalClosed) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => { wakeClose = null; resolve(); }, 3000);
+          wakeClose = () => { clearTimeout(timer); wakeClose = null; resolve(); };
+        });
         const probe = await this.agyCli.fetchUsage();
         if (probe.ok && probe.stdout && parseAgyUsageOutput(probe.stdout)) {
+          this.agyAuthFailed = false;
           this.cachedToken = AGY_CLI_TOKEN;
           this.cachedExpiryMs = 0;
           this.credentialType = 'oauth';
@@ -415,12 +455,29 @@ export class GeminiAuthProvider implements IAuthProvider {
         }
       }
 
+      if (terminalClosed) {
+        // One final probe after terminal exits cleanly in case login finished right before exit.
+        const finalProbe = await this.agyCli.fetchUsage();
+        if (finalProbe.ok && finalProbe.stdout && parseAgyUsageOutput(finalProbe.stdout)) {
+          this.agyAuthFailed = false;
+          this.cachedToken = AGY_CLI_TOKEN;
+          this.cachedExpiryMs = 0;
+          this.credentialType = 'oauth';
+          this.lastStatus = 'ok';
+          void vscode.window.showInformationMessage(t('gemini.loginSuccess'));
+          return true;
+        }
+        return false;
+      }
+
       void vscode.window.showWarningMessage(t('gemini.loginTimeout'));
       return false;
     } catch (err) {
       log(`Gemini agy login flow error: ${(err as Error).message}`);
       void vscode.window.showErrorMessage(t('gemini.loginFailed'));
       return false;
+    } finally {
+      closeDisposable?.dispose();
     }
   }
 

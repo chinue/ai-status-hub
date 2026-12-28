@@ -1,5 +1,20 @@
 # ChangeLog
 
+## [0.7.8] - 2026-12-28
+
+### Fixed
+
+- **修复第三轮端到端与性能深度审计发现的全部 4 项 High、4 项 Medium 与 4 项 Low 问题**：
+  - **窗口锚点归零修复**（`src/calc.ts`、`src/services/scheduler.ts`、`src/services/localUsageService.ts`、`src/presenters/dashboard.ts`）：新增 `resolveLocalWindowStart()` 统一钳制 5H/7D 本地统计窗口起点，修复 `agy` 占位 `reset_time`（`0`）与 24h 日配额（`resetAt - now > 5h`）导致本地 5H/7D 统计归零的问题。
+  - **目录剪枝与 FSWatcher 防震荡**（`src/providers/gemini/localParser.ts`、`src/services/localUsageService.ts`）：`GeminiLocalParser` 按层级严格剪枝（`maxDepth = 3`，仅遍历 `brain/<convId>/.system_generated/logs` 与 `tmp/<projectHash>/chats`，跳过 `steps/*`、`scratch/*` 及 artifacts）；`createFileIndex` 忽略无关子目录的 `rename` 事件，防止活跃对话期间每 5 秒全树重扫；提前跳过 `mtimeMs < retentionStart` 的超期冷文件。
+  - **登录闭环与并发合并**（`src/providers/gemini/agyCli.ts`、`src/providers/gemini/auth.ts`、`src/providers/gemini/api.ts`、`src/providers/gemini/index.ts`）：`AgyCliRunner` 增加 in-flight Promise 并发合并且保留已验证可执行路径缓存；`startLoginFlow` 加 `loginInFlight` 防重入锁；`startAgyCliLoginFlow` 监听 `onDidCloseTerminal` 及时中止轮询；`agy` 未登录且本地存在有效 OAuth 凭据时允许回退。
+  - **3p 独立池与跨重置归零**（`src/providers/gemini/agyCli.ts`、`src/calc.ts`、`src/presenters/statusBar.ts`、`src/presenters/dashboard.ts`）：仅返回 `3p` 桶时不再冒充 Gemini 主配额；新增 `resolveThirdPartyPct()` 在跨过重置时间后自动归零；识别退出码 0 但 stdout 输出未登录文本的场景为 `authFailed: true`。
+  - **测试隔离与文档同步**（`test/gemini.test.ts`、`test/mocks/vscode.ts`、`docs/`）：为非 `agy` 测试注入 `noAgyCli` mock 彻底消除本机装有 `agy` 时的测试失败/超时；所有测试改用相对 `Date.now()` 替换硬编码绝对日期；复位 `ConfigService` 单例状态；修正 `v2-local-estimation-design.md` 标准子标题锚点并同步 Phase 2 / Dashboard 文档。
+
+### 验证
+
+- 类型检查、644 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.7] - 2026-12-28
 
 ### Fixed

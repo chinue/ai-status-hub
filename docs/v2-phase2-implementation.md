@@ -2855,3 +2855,7 @@ Scheduler 的 5 小时与周额度线性估算器只在官方模型口径成本�
 ## Codex 混合日志（0.6.101）
 
 Scheduler 短刷新使用共享线性估算器，缺少有效系数时返回 null。Codex 本地窗口由 codexRateLimitsToQuota 统一识别。LOCAL_ESTIMATE 可携带 localQuota，Store 仅在无额度或纯本地状态下接收该快照，保持官方请求时间和认证状态。ConfigService 提供 codexLog.thirdPartyModels 及 pricing.codex.cnyPerUsd 两项设置。
+
+## Gemini / Antigravity 调度与状态栏（0.7.6–0.7.8）
+
+`ConfigService.refreshIntervalSecondsFor(providerId)` 在用户未显式覆盖 `aiStatusHub.refreshIntervalSeconds` 时为 `gemini` 返回 120 秒（2 分钟），其他 Provider 维持 300 秒；`Scheduler.longMs` 与 `StatusBarPresenter` 过期阈值、`DashboardPanel` `cacheTtlSeconds` 共用该方法。`Scheduler`、`LocalUsageService` 与 `DashboardPanel` 通过 `calc.ts` 的 `resolveLocalWindowStart` 钳制 5H/7D 本地统计窗口起点，防止占位 `resetAt === 0` 或 24h 日配额导致本地统计归零。`StatusBarPresenter` 悬停气泡与主单元格同步支持 Gemini 错误展示、Claude/GPT（`3p`）5H/7D 进度条及 `resolveThirdPartyPct` 跨重置自动归零。

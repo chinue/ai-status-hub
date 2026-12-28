@@ -63,6 +63,12 @@ export const window = {
     onDidDispose: () => ({ dispose: () => {} }),
     dispose: () => {},
   }),
+  createTerminal: (_options?: any) => ({
+    show: () => {},
+    sendText: () => {},
+    dispose: () => {},
+  }),
+  onDidCloseTerminal: (_listener: any) => ({ dispose: () => {} }),
   showInformationMessage: () => Promise.resolve(undefined),
   showWarningMessage: () => Promise.resolve(undefined),
   showErrorMessage: () => Promise.resolve(undefined),
@@ -72,6 +78,7 @@ export const window = {
 export const workspace = {
   getConfiguration: (section?: string) => ({
     get: <T>(_key: string, defaultValue?: T): T | undefined => defaultValue,
+    inspect: <T>(_key: string): { globalValue?: T; workspaceValue?: T; workspaceFolderValue?: T } | undefined => undefined,
     update: () => Promise.resolve(),
   }),
   onDidChangeConfiguration: () => ({ dispose: () => {} }),

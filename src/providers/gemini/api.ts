@@ -7,7 +7,7 @@ import { ConfigService } from '../../config';
 import { makeT } from '../../i18n';
 import { log } from '../../utils';
 import { createGeminiFetcher, SimpleFetcher } from './http';
-import { AGY_CLI_TOKEN, AgyCliRunner, IAgyCliRunner, parseAgyUsageOutput } from './agyCli';
+import { AGY_CLI_TOKEN, AgyCliRunner, IAgyCliRunner, isAgyAuthErrorText, parseAgyUsageOutput } from './agyCli';
 
 const CODE_ASSIST_BASE_URL = 'https://cloudcode-pa.googleapis.com/v1internal';
 const LOAD_CODE_ASSIST_URL = `${CODE_ASSIST_BASE_URL}:loadCodeAssist`;
@@ -173,6 +173,7 @@ export class GeminiApiProvider implements IQuotaApiProvider {
     fetchImpl?: SimpleFetcher,
     private readonly env: NodeJS.ProcessEnv = process.env,
     agyCli?: IAgyCliRunner,
+    private readonly onAgyAuthChange?: (authenticated: boolean) => void,
   ) {
     this.fetchImpl = fetchImpl ?? createGeminiFetcher(this.env);
     this.agyCli = agyCli ?? new AgyCliRunner(this.env);
@@ -283,6 +284,7 @@ export class GeminiApiProvider implements IQuotaApiProvider {
         return { ok: false, error: t('gemini.agyNotInstalled'), networkError: false };
       }
       if (result.authRequired) {
+        this.onAgyAuthChange?.(false);
         return { ok: false, error: t('gemini.agyLoginRequired'), authFailed: true };
       }
       if (!result.ok || !result.stdout) {
@@ -290,9 +292,14 @@ export class GeminiApiProvider implements IQuotaApiProvider {
       }
       const quota = parseAgyUsageOutput(result.stdout, Date.now());
       if (!quota) {
+        if (isAgyAuthErrorText(result.stdout)) {
+          this.onAgyAuthChange?.(false);
+          return { ok: false, error: t('gemini.agyLoginRequired'), authFailed: true };
+        }
         log('Gemini agy usage returned no valid quota buckets');
         return { ok: false, error: t('gemini.usageMissing'), networkError: false };
       }
+      this.onAgyAuthChange?.(true);
       this.usageCache = { token, quota, expiresAt: Date.now() + USAGE_CACHE_TTL_MS };
       log(`Gemini agy CLI quota success: 5h=${quota.has5hLimit ? quota.windowUsedPct.toFixed(2) + '%' : 'n/a'}, 7d=${quota.has7dLimit ? quota.weeklyUsedPct.toFixed(2) + '%' : 'n/a'}`);
       return { ok: true, data: quota };
