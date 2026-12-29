@@ -147,4 +147,41 @@ describe('Kimi monthly usage', () => {
     expect(nodes.get('lbl-plan-month').textContent).to.equal('42.00%');
     expect(nodes.get('month-unavailable-link').style.display).to.equal('none');
   });
+
+  it('uses monthly quota in the weekly status-bar slot and color when Kimi has no weekly limit', () => {
+    const futureReset = new Date(Date.now() + 3600_000).toISOString();
+    const quota = parseKimiQuota({ goods_version: 2, usages: {
+      limit_5h: { used_ratio: 0.3, reset_time: futureReset },
+      limit_month_total: { used_ratio: 0.42, reset_time: futureReset },
+      limit_month_code: { used_ratio: 0.18, reset_time: futureReset },
+    } })!;
+    const text = formatProviderStatus({ ...defaultState(), activeProvider: 'kimi', quota }, '🌘', 'Kimi', 'percent');
+    expect(text).to.include('🌘 Kimi:42.00% | 5️⃣ 30.00%');
+
+    const codeOnly = parseKimiQuota({ goods_version: 2, usages: {
+      limit_5h: { used_ratio: 0.3, reset_time: futureReset },
+      limit_month_code: { used_ratio: 0.18, reset_time: futureReset },
+    } })!;
+    expect(formatProviderStatus({ ...defaultState(), activeProvider: 'kimi', quota: codeOnly }, '🌘', 'Kimi', 'percent'))
+      .to.include('🌘 Kimi:18.00% | 5️⃣ 30.00%');
+
+    const fiveHourOnly = parseKimiQuota({ goods_version: 2, usages: {
+      limit_5h: { used_ratio: 0.3, reset_time: futureReset },
+    } })!;
+    expect(formatProviderStatus({ ...defaultState(), activeProvider: 'kimi', quota: fiveHourOnly }, '🌘', 'Kimi', 'percent'))
+      .to.include('🌘 Kimi:5️⃣ 30.00%');
+
+    const store = new Store();
+    store.dispatch({ type: 'SET_PROVIDER', payload: 'kimi' });
+    store.dispatch({ type: 'API_SUCCESS', payload: parseKimiQuota({ goods_version: 2, usages: {
+      limit_5h: { used_ratio: 0.05, reset_time: futureReset },
+      limit_month_total: { used_ratio: 0.9, reset_time: futureReset },
+    } })! });
+    const presenter = new StatusBarPresenter(store);
+    try {
+      const item = (presenter as any).itemWeekly;
+      expect(item.text).to.include('90.00% | 5️⃣ 5.00%');
+      expect(item.color).to.equal('#FF0000');
+    } finally { presenter.dispose(); }
+  });
 });

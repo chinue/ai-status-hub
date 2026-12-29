@@ -245,7 +245,7 @@ export class ConfigService {
   }
 
   get apiHistoryPersistOnExit(): boolean {
-    return this.cfg.get<boolean>('apiHistoryPersistOnExit', false);
+    return this.cfg.get<boolean>('apiHistoryPersistOnExit', true);
   }
 
   get heatmapDays(): number {

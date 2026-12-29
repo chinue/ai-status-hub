@@ -46,7 +46,7 @@ DashboardUsageData 新增 totalTokens，表示互斥的输入、输出、缓存�
 
 ## 0.6.17 GLM 配额和错误展示（2026-11-09）
 
-QuotaData / UnifiedQuota 新增可选 has7dLimit 标记，仅提供 5h 额度时不假报每周 0%。KimiUsageData 新增 weeklyQuotaAvailable 与 quotaError：前者驱动缺失周窗口红色标记，后者将 GLM 已脱敏的查询失败原因显示在 Dashboard。StatusBarPresenter 在没有本地记录和配额但查询失败时显示警告及原因，避免永久转圈；本地统计不被查询失败遮挡。仅 5h 套餐的状态栏颜色取 5h 剩余额度。旧 Provider 未提供新标记时保持原有语义。
+QuotaData / UnifiedQuota 新增可选 has7dLimit 标记，仅提供 5h 额度时不假报每周 0%。KimiUsageData 新增 weeklyQuotaAvailable 与 quotaError：前者驱动缺失周窗口红色标记，后者将 GLM 已脱敏的查询失败原因显示在 Dashboard。StatusBarPresenter 在没有本地记录和配额但查询失败时显示警告及原因，避免永久转圈；本地统计不被查询失败遮挡。仅 5h 套餐的状态栏颜色取 5h 剩余额度；Kimi 无周额度但存在月额度（`monthlyUsedPct` 或 `monthlyCodeUsedPct`）时，状态栏在周额度槽位显示月额度，并同步用于颜色与变化检测。旧 Provider 未提供新标记时保持原有语义。
 
 内存变化为每份 quota 一个可选布尔值、每次 Dashboard 更新一个布尔值及已有错误字符串引用，不新增历史集合，不改变 retention 预算。新增 GLM 中英翻译覆盖连接验证、鉴权失败、套餐缺失、HTTP 错误及网络异常。
 

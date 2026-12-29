@@ -1,6 +1,6 @@
 // DESIGN: v2-phase3-implementation.md#serviceshistoryservicets
 // AGENTS: pure-fn | no-disk-IO | fmt->calc.ts
-import { UsageEntry } from '../types';
+import { UsageEntry, EstHistoryEntry } from '../types';
 import {
   DashboardAggregates,
   DashboardUsageData,
@@ -420,6 +420,7 @@ export class HistoryService {
     startMs: number,
     endMs: number,
     maxPoints = 2000,
+    resetTimestamps: number[] = [],
   ): CostCurvePoint[] {
     entries = visibleEntries(entries);
     const now = Date.now();
@@ -443,6 +444,52 @@ export class HistoryService {
       const targetBuckets = Math.max(1, maxPoints - 2);
       const rawBucketMs = Math.ceil(windowMs / targetBuckets);
       const bucketMs = Math.max(60 * 1000, Math.ceil(rawBucketMs / (60 * 1000)) * (60 * 1000));
+      const sortedResets = resetTimestamps
+        .filter(ts => typeof ts === 'number' && Number.isFinite(ts) && ts > startMs && ts < cutoffMs)
+        .sort((a, b) => a - b);
+      const activeResets: number[] = [];
+      for (const ts of sortedResets) {
+        if (activeResets.length === 0 || ts - activeResets[activeResets.length - 1] > 60_000) {
+          activeResets.push(ts);
+        }
+      }
+
+      if (activeResets.length > 0) {
+        const boundaries = [startMs, ...activeResets, endMs];
+        for (let s = 0; s < boundaries.length - 1; s++) {
+          const segStart = boundaries[s];
+          const segEnd = boundaries[s + 1];
+          cum = 0;
+          if (segStart > startMs) {
+            // Vertical drop back to 0 right at the reset timestamp.
+            points.push({ tMs: segStart, cumulativeRmb: 0, sample: false });
+          }
+          const segCutoff = Math.min(segEnd, cutoffMs);
+          const buckets = new Map<number, number>();
+          for (const h of hits) {
+            if (h.ts < segStart || h.ts >= segCutoff) continue;
+            const k = segStart + Math.floor((h.ts - segStart) / bucketMs) * bucketMs;
+            buckets.set(k, (buckets.get(k) ?? 0) + h.cost);
+          }
+          for (let t = segStart; t < segEnd; t += bucketMs) {
+            const delta = buckets.get(t) ?? 0;
+            if (t < segCutoff) { cum += delta; }
+            if (t === segStart && delta === 0) continue;
+            points.push({
+              tMs: t,
+              cumulativeRmb: t <= cutoffMs ? cum : null,
+              sample: delta > 0 && t < segCutoff,
+            });
+          }
+          if (segEnd <= cutoffMs) {
+            points.push({ tMs: segEnd, cumulativeRmb: cum, sample: false });
+          } else if (segEnd === endMs) {
+            points.push({ tMs: endMs, cumulativeRmb: null, sample: false });
+          }
+        }
+        return points;
+      }
+
       const buckets = new Map<number, number>();
       for (const h of hits) {
         const k = startMs + Math.floor((h.ts - startMs) / bucketMs) * bucketMs;
@@ -520,6 +567,25 @@ export class HistoryService {
     return Array.from(byHour.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([hour, data]) => ({ hour, data: orderModelBreakdown(data)! }));
+  }
+
+  /** Build official API usage percentage series for the right Y axis of the cost curve. */
+  buildOfficialUsageCurve(
+    entries: EstHistoryEntry[],
+    window: '5h' | '7d',
+    startMs: number,
+    endMs: number,
+  ): Array<{ x: number; y: number }> {
+    const out: Array<{ x: number; y: number }> = [];
+    for (const e of entries) {
+      if (e.source !== 'api') continue;
+      if (e.timestamp < startMs || e.timestamp > endMs) continue;
+      const pct = window === '7d' ? e.apiWeeklyPct : e.apiWindowPct;
+      if (typeof pct !== 'number' || !Number.isFinite(pct)) continue;
+      out.push({ x: e.timestamp, y: Math.max(0, Math.min(100, pct)) });
+    }
+    out.sort((a, b) => a.x - b.x);
+    return out;
   }
 
   aggregateDailyForMonth(entries: UsageEntry[], monthKey: string, calendarDays = false): DailyBreakdownRow[] {

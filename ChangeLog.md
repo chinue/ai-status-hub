@@ -1,5 +1,117 @@
 # ChangeLog
 
+## [0.7.17] - 2026-12-29
+
+### Fixed
+
+- **修复双 Agent 审查发现的全部 High 与 Medium 问题**：
+  - **`ApiHistoryService` 并发串行化与原子写入加固**（`src/services/apiHistoryService.ts`、`src/services/scheduler.ts`）：新增进程内写队列与随机临时文件后缀，Windows `rename` 遇 `EPERM`/`EBUSY` 重试 3 次并记录异常；移除 5s short tick 的无必要全量写盘，仅在官方 API tick 及退出时持久化。
+  - **`windowAnchors` 多窗口防回退**（`src/services/cacheService.ts`）：`writeWindowAnchors()` 写入前先读取同 `providerId` 且同周（±60s）的磁盘锚点，保留更大的 `window7dStartMs`，避免旧窗口覆盖新重置起点。
+  - **Gemini 仅 5h 模式 Dashboard 重置预告可见性**（`src/presenters/dashboard.ts`）：将 `<a id="codex-reset">` 移出 `#row-7d`，避免 `has7dLimit === false` 时连带隐藏。
+  - **7d 跳变曲线防过冲与图例防闪烁**（`src/presenters/dashboard.ts`）：有重置跳变时成本曲线与官方使用率曲线使用 `tension: 0`；切换窗口清空 `usageDataset` 时同步隐藏图例；`curveWindow7dStart` 增加 `window7dResetAtMs > now` 过期守卫。
+  - **重置点检测与分段去重加固**（`src/calc.ts`、`src/services/historyService.ts`）：`collectWeeklyResetTimestamps()` 限定为 `codex`/`gemini` 并过滤单点回弹抖动；`buildCostCurve()` 对 `activeResets` 按 60s 去重并避免起点 `(startMs, 0)` 重复输出。
+  - **测试补充**（`test/apiHistoryService.test.ts`、`test/codexReset.test.ts`）：覆盖并发写盘串行化、重置检测防抖动及多窗口锚点合并。
+
+### 验证
+
+- 类型检查、654 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.16] - 2026-12-29
+
+### Added
+
+- **7 天成本曲线在提前重置点垂直跳变归零，保留重置前完整花费与百分比**（`src/calc.ts`、`src/services/historyService.ts`、`src/presenters/dashboard.ts`、`test/historyService.test.ts`）：
+  - 新增 `collectWeeklyResetTimestamps()` 从 `windowAnchors` 与 `estHistory` 官方 API 快照中收集并去重周内提前重置时刻。
+  - `buildCostCurve()` 支持 `resetTimestamps` 分段累计，在每个重置点插入 `(reset, prevCum) -> (reset, 0)` 垂直跳变，重置前后的实际花费与右轴官方百分比均正常展示。
+  - 非纯 API 供应商的 7d 曲线下拉范围保持完整 7 天周期，进度条 `cost7d` 仍按重置后起点统计。
+
+### 验证
+
+- 类型检查、652 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.15] - 2026-12-29
+
+### Fixed
+
+- **官方 API 使用率历史支持多窗口合并去重与原子写入**（`src/services/apiHistoryService.ts`、`test/apiHistoryService.test.ts`）：
+  - 新增 `mergeApiHistoryEntries()`，`persistIfEnabled()` 在落盘前先读取磁盘记录并与内存记录按 `timestamp + source` 去重合并、按时间升序排列并裁剪到 `apiHistoryMaxEntries`。
+  - `writeToDisk()` 改为先写临时文件再 `rename` 原子替换，防止多 VS Code 窗口并发写盘产生半写文件或相互覆盖丢点。
+
+### 验证
+
+- 类型检查、651 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.14] - 2026-12-29
+
+### Changed
+
+- **成本曲线图右轴官方使用率百分比改为自动缩放**（`src/presenters/dashboard.ts`）：
+  - 移除 `usageY` 轴固定的 `min: 0, max: 100`，改为与左轴金额一致的 `beginAtZero: true` 自动缩放，并将刻度格式化为最多 2 位小数（如 `6.75%`），便于观察使用率与累计金额的变化趋势。
+
+### 验证
+
+- 类型检查、649 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.13] - 2026-12-29
+
+### Fixed
+
+- **修复重启/重载 VS Code 后提前重置窗口锚点丢失的问题**（`src/extension.ts`）：
+  - 在 `ensureRuntime()` 启动阶段加载 `cache.readWindowAnchors(id)` 并派发 `WINDOW_ANCHORS_SET`，避免重启后内存中的 `windowAnchors` 为空导致 `codexWeeklyStart()` 将提前重置起点退回 `weeklyResetAt - 7d` 并覆盖磁盘文件。
+
+### 验证
+
+- 类型检查、649 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.12] - 2026-12-29
+
+### Changed
+
+- **默认启用官方 API 使用率历史持久化并及时落盘**（`src/config.ts`、`src/services/scheduler.ts`、`src/extension.ts`、`package.json`）：
+  - 将 `aiStatusHub.apiHistoryPersistOnExit` 默认值改为 `true`。
+  - `Scheduler` 在每次拉取到新的官方 API 快照并写入 `estHistory` 后异步调用 `apiHistoryService.persistIfEnabled()` 及时落盘，避免异常关闭或重启 VS Code 后右轴官方使用率曲线丢失历史点。
+
+### 验证
+
+- 类型检查、649 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.11] - 2026-12-29
+
+### Added
+
+- **Antigravity（Gemini）提前重置后重算周累计金额**（`src/calc.ts`、`src/services/scheduler.ts`、`test/gemini.test.ts`）：
+  - 复用 `codexWeeklyStart()` 与 `isCodexWeeklyReset()` 逻辑，Gemini 在同一周周期内检测到官方周使用率提前重置时，将 `window7dStartMs` 推进并持久化，后续本地 7d 累计金额与 Token 从提前重置时刻重新统计。
+- **非纯 API 供应商成本曲线图新增右轴官方使用率百分比曲线**（`src/services/historyService.ts`、`src/presenters/dashboard.ts`、`src/i18n.ts`、`test/historyService.test.ts`）：
+  - 新增 `HistoryService.buildOfficialUsageCurve()`，基于已记录的官方 API 快照（`estHistory` 中 `source === 'api'`）生成百分比序列。
+  - 在成本曲线图的右轴（`usageY`，0–100%）以橙色曲线（`#ff9800`）叠加绘制官方使用率，DeepSeek、AutoDL 等纯 API 供应商保持原样不变。
+
+### 验证
+
+- 类型检查、649 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.10] - 2026-12-29
+
+### Added
+
+- **新增 Antigravity（Gemini）AIHOT 重置消息预告**（`src/calc.ts`、`src/providers/codex/reset.ts`、`src/providers/gemini/reset.ts`、`src/extension.ts`、`src/presenters/statusBar.ts`、`src/presenters/dashboard.ts`、`test/codexReset.test.ts`）：
+  - 提取复用 `parseAihotReset()` / `fetchAihotReset()`，新增 `parseAntigravityReset()` 与 `watchAntigravityReset()` 轮询 `https://aihot.news/antigravity-reset`。
+  - Gemini 启用期间在状态栏悬停 tooltip（兼容有 7d 窗口与仅 5h 窗口）及 Dashboard 展示与 Codex 一致的提前重置预告链接；暂停或停用时自动停止轮询并清除。
+
+### 验证
+
+- 类型检查、647 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.9] - 2026-12-29
+
+### Fixed
+
+- **Kimi 无周额度时状态栏用月额度代替周额度显示**（`src/calc.ts`、`src/presenters/statusBar.ts`、`test/kimiApi.test.ts`）：
+  - 当 Kimi 返回 `has7dLimit === false` 且存在 `monthlyUsedPct`（或回退 `monthlyCodeUsedPct`）时，状态栏在原周额度槽位显示月额度（例如 `🌘 Kimi:42.00% | 5️⃣ 30.00%`），并同步用于状态栏预警颜色与更新动画的变化检测；月额度也缺失时仍保持仅显示 5 小时额度。
+
+### 验证
+
+- 类型检查、645 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.8] - 2026-12-28
 
 ### Fixed

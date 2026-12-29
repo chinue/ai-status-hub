@@ -6,20 +6,24 @@ import { parseCodexReset } from '../../calc';
 
 export const CODEX_RESET_URL = 'https://aihot.news/codex-reset';
 
-export async function fetchCodexReset(): Promise<CodexReset | null> {
+export async function fetchAihotReset(url: string, parse: (html: string) => CodexReset | null): Promise<CodexReset | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(CODEX_RESET_URL, {
+    const response = await fetch(url, {
       headers: { Accept: 'text/html', 'User-Agent': 'AI-Status-Hub/0.6' },
       signal: controller.signal, size: 1024 * 1024, redirect: 'error',
     });
-    return response.ok ? parseCodexReset(await response.text()) : null;
+    return response.ok ? parse(await response.text()) : null;
   } catch {
     return null;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+export async function fetchCodexReset(): Promise<CodexReset | null> {
+  return fetchAihotReset(CODEX_RESET_URL, parseCodexReset);
 }
 
 // One polling loop per enabled Codex runtime, independent of panel lifetime.

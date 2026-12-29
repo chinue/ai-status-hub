@@ -7,6 +7,7 @@ import { makeT } from '../i18n';
 import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { AutoDLWebApi } from '../providers/autodl/webApi';
 import { CODEX_RESET_URL } from '../providers/codex/reset';
+import { ANTIGRAVITY_RESET_URL } from '../providers/gemini/reset';
 import { formatCodexReset, formatAutoDLStatus, formatAutoDLTooltip, formatDeepseekTooltipSections, formatAccountBalance, formatDeepseekBilling } from '../calc';
 import {
   computeUtilization, formatPercent, formatPercentPadded, formatProviderStatus, remainingQuotaColor,
@@ -105,9 +106,15 @@ export class StatusBarPresenter {
       } else {
         const weeklyPct = resolveWeeklyPct(state);
         const windowPct = resolveWindowPct(state);
+        const kimiMonthlyPct = state.activeProvider === 'kimi'
+          ? (state.quota?.monthlyUsedPct ?? state.quota?.monthlyCodeUsedPct)
+          : undefined;
+        const primaryPct = state.quota?.has7dLimit === false && kimiMonthlyPct !== undefined
+          ? kimiMonthlyPct
+          : weeklyPct;
         const first = this.lastSeenWeeklyPct === null;
-        const changed = this.lastSeenWeeklyPct !== weeklyPct || this.lastSeenWindowPct !== windowPct;
-        this.lastSeenWeeklyPct = weeklyPct;
+        const changed = this.lastSeenWeeklyPct !== primaryPct || this.lastSeenWindowPct !== windowPct;
+        this.lastSeenWeeklyPct = primaryPct;
         this.lastSeenWindowPct = windowPct;
         this.itemWeekly.text = formatProviderStatus(state, icon, this.displayName, this.config.displayMode, Date.now(), this.config.refreshIntervalSecondsFor(this.provider?.id ?? state.activeProvider), this.config.effectiveLanguage, this.config.currencyForProvider(this.provider?.id ?? this.store.getState().activeProvider).symbol);
         const nowMs = Date.now();
@@ -115,7 +122,7 @@ export class StatusBarPresenter {
           ?? resolveThirdPartyPct(state.quota?.thirdParty5hUsedPct, state.quota?.thirdParty5hResetAt, nowMs);
         const colorPct = state.quota?.has5hLimit === false && state.quota?.has7dLimit === false
           ? (state.quota.monthlyUsedPct ?? state.quota.monthlyCodeUsedPct ?? tpColorPct ?? 0)
-          : state.quota?.has7dLimit === false ? windowPct : weeklyPct;
+          : state.quota?.has7dLimit === false ? (kimiMonthlyPct ?? windowPct) : weeklyPct;
         this.itemWeekly.color = remainingQuotaColor(100 - colorPct, [
           this.config.statusBarUtilizationColorLt20, this.config.statusBarUtilizationColorLt40,
           this.config.statusBarUtilizationColorLt60, this.config.statusBarUtilizationColorLt80,
@@ -330,13 +337,18 @@ export class StatusBarPresenter {
         if (q?.has5hLimit !== false) {
           parts.push(`<tr><td style="padding:2px 6px;width:80px;"><strong>${t('tooltip.window5h')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(windowUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(windowPct, 2)}</strong></td></tr>`);
           parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${windowResetText}</td></tr>`);
+          if (state.activeProvider === 'gemini' && q?.has7dLimit === false && state.codexReset) {
+            const notice = formatCodexReset(state.codexReset, locale, Date.now());
+            if (notice) parts.push(`<tr><td colspan="3" style="padding:2px 6px;"><a href="${ANTIGRAVITY_RESET_URL}">${notice}</a></td></tr>`);
+          }
         }
         if (q?.has7dLimit !== false) {
           parts.push(`<tr><td style="padding:2px 6px;"><strong>${t('tooltip.window7d')}</strong></td><td style="padding:2px 6px;">${this.createSvgBar(weeklyUtil)}</td><td style="padding:2px 6px;text-align:right;white-space:nowrap;"><strong>${formatPercent(weeklyPct, 2)}</strong></td></tr>`);
           parts.push(`<tr><td style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${t('tooltip.nextReset')}</td><td colspan="2" style="padding:2px 6px;color:var(--vscode-descriptionForeground);">${weeklyResetText}</td></tr>`);
-          if (state.activeProvider === 'codex' && state.codexReset) {
+          if ((state.activeProvider === 'codex' || state.activeProvider === 'gemini') && state.codexReset) {
             const notice = formatCodexReset(state.codexReset, locale, Date.now());
-            if (notice) parts.push(`<tr><td colspan="3" style="padding:2px 6px;"><a href="${CODEX_RESET_URL}">${notice}</a></td></tr>`);
+            const url = state.activeProvider === 'gemini' ? ANTIGRAVITY_RESET_URL : CODEX_RESET_URL;
+            if (notice) parts.push(`<tr><td colspan="3" style="padding:2px 6px;"><a href="${url}">${notice}</a></td></tr>`);
           }
         }
         if (q?.monthlyUsedPct != null) {

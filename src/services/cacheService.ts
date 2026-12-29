@@ -311,8 +311,17 @@ export class CacheService {
   }
 
   async writeWindowAnchors(providerId: string, data: WindowAnchorData): Promise<void> {
-    const anchors = validateWindowAnchors(data, providerId);
-    if (!anchors) return;
+    const validated = validateWindowAnchors(data, providerId);
+    if (!validated) return;
+    const anchors = { ...validated };
+    try {
+      const existing = await this.readWindowAnchors(providerId);
+      if (existing && existing.providerId === providerId
+        && Math.abs(existing.window7dResetAtMs - anchors.window7dResetAtMs) <= 60_000
+        && existing.window7dStartMs > anchors.window7dStartMs) {
+        anchors.window7dStartMs = existing.window7dStartMs;
+      }
+    } catch { /* Proceed with the caller's validated anchors if disk read fails. */ }
     const payload = {
       version: WINDOW_ANCHOR_VERSION,
       schema: WINDOW_ANCHOR_SCHEMA,

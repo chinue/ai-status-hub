@@ -845,7 +845,15 @@ export function formatProviderStatus(state: AppState, icon: string, name: string
       ?? 0;
     return `${icon} ${name}: ${formatPercent(fallbackPct, 2)}${indicators}`;
   }
-  if (quota?.has7dLimit === false) return `${icon} ${name}:5️⃣ ${windowText}${indicators}`;
+  if (quota?.has7dLimit === false) {
+    const monthlyFallback = state.activeProvider === 'kimi'
+      ? (quota.monthlyUsedPct ?? quota.monthlyCodeUsedPct)
+      : undefined;
+    if (monthlyFallback !== undefined) {
+      return `${icon} ${name}:${formatPercent(monthlyFallback, 2)} | 5️⃣ ${windowText}${indicators}`;
+    }
+    return `${icon} ${name}:5️⃣ ${windowText}${indicators}`;
+  }
   const shortCell = quota?.has5hLimit === false ? '' : ` | 5️⃣ ${windowText}`;
   return `${icon} ${name}:${weeklyText}${shortCell}${indicators}`;
 }
@@ -874,7 +882,8 @@ export function codexWeeklyStart(state: AppState, quota: QuotaData, limits: Rate
   const sameWeek = (deadline: number) => Math.abs(deadline - end) <= 60_000;
   let start = Math.round(end - 7 * 86400000);
   const saved = state.windowAnchors;
-  if (saved?.providerId === 'codex' && saved.window7dStartMs <= now && sameWeek(saved.window7dResetAtMs)) {
+  const providerId = state.activeProvider;
+  if (saved?.providerId === providerId && saved.window7dStartMs <= now && sameWeek(saved.window7dResetAtMs)) {
     start = Math.max(start, saved.window7dStartMs);
   }
 
@@ -892,6 +901,40 @@ export function codexWeeklyStart(state: AppState, quota: QuotaData, limits: Rate
     return now;
   }
   return start;
+}
+
+/** Collect deduplicated early weekly reset timestamps within (startMs, endMs) for stepped cost curves. */
+export function collectWeeklyResetTimestamps(state: AppState, startMs: number, endMs: number): number[] {
+  if (state.activeProvider !== 'codex' && state.activeProvider !== 'gemini') return [];
+  const candidates: number[] = [];
+  const anchors = state.windowAnchors;
+  if (anchors?.providerId === state.activeProvider && anchors.window7dResetAtMs > 0) {
+    const cycleStart = anchors.window7dResetAtMs - 7 * 86400_000;
+    if (anchors.window7dStartMs > cycleStart + 60_000 && anchors.window7dStartMs > startMs && anchors.window7dStartMs < endMs) {
+      candidates.push(Math.round(anchors.window7dStartMs));
+    }
+  }
+  const apiPoints = (state.estHistory ?? [])
+    .filter(e => e.source === 'api' && e.timestamp >= startMs && e.timestamp <= endMs
+      && typeof e.apiWeeklyPct === 'number' && Number.isFinite(e.apiWeeklyPct))
+    .sort((a, b) => a.timestamp - b.timestamp);
+  for (let i = 1; i < apiPoints.length; i++) {
+    const prev = apiPoints[i - 1];
+    const curr = apiPoints[i];
+    const next = apiPoints[i + 1];
+    // Ignore transient single-sample dips that immediately rebound near the prior level.
+    const rebounded = next && next.apiWeeklyPct! > curr.apiWeeklyPct! && next.apiWeeklyPct! >= prev.apiWeeklyPct! * 0.8;
+    if (!rebounded && curr.timestamp > startMs && curr.timestamp < endMs
+      && isCodexWeeklyReset(prev.apiWeeklyPct!, curr.apiWeeklyPct!)) {
+      candidates.push(Math.round(curr.timestamp));
+    }
+  }
+  candidates.sort((a, b) => a - b);
+  const out: number[] = [];
+  for (const ts of candidates) {
+    if (out.length === 0 || ts - out[out.length - 1] > 60_000) out.push(ts);
+  }
+  return out;
 }
 
 /** Resolve Codex windows by duration; primary is weekly on current Pro plans. */
@@ -1663,7 +1706,7 @@ export function formatDeepseekTooltipSections(state: AppState, locale: Locale, c
 }
 
 // React Router serializes both field names and values as table references.
-export function parseCodexReset(html: string): CodexReset | null {
+function parseAihotReset(html: string, routeKey: string, expectedProduct: string): CodexReset | null {
   try {
     const payload = html.match(/window\.__reactRouterContext\.streamController\.enqueue\(("(?:[^"\\]|\\.)*")\)/)?.[1];
     if (!payload) return null;
@@ -1676,9 +1719,9 @@ export function parseCodexReset(html: string): CodexReset | null {
       }
       return undefined;
     }
-    const data = field(field(table[0], 'loaderData'), 'codex-reset');
+    const data = field(field(table[0], 'loaderData'), routeKey);
     const current = field(data, 'current');
-    if (field(data, 'product') !== 'codex' || field(current, 'type') !== 'direct_reset'
+    if (field(data, 'product') !== expectedProduct || field(current, 'type') !== 'direct_reset'
       || field(current, 'status') !== 'announced') return null;
     const range = field(current, 'estimate') ?? field(current, 'schedule');
     const start = field(range, 'from');
@@ -1689,6 +1732,14 @@ export function parseCodexReset(html: string): CodexReset | null {
   } catch {
     return null;
   }
+}
+
+export function parseCodexReset(html: string): CodexReset | null {
+  return parseAihotReset(html, 'codex-reset', 'codex');
+}
+
+export function parseAntigravityReset(html: string): CodexReset | null {
+  return parseAihotReset(html, 'antigravity-reset', 'antigravity');
 }
 
 export function formatCodexReset(event: CodexReset | null, locale: Locale, now: number): string {

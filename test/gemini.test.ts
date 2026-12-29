@@ -840,5 +840,38 @@ describe('Gemini provider', () => {
         parser.dispose();
       }
     });
+
+    it('advances Gemini weekly local-cost start on early reset and preserves it within the same week', () => {
+      const { codexWeeklyStart } = require('../src/calc');
+      const now = Date.now();
+      const weekEnd = now + 3 * 86400_000;
+      const quota = (pct: number) => ({
+        has5hLimit: true, has7dLimit: true,
+        windowLimit: 100, windowUsed: 5, windowRemaining: 95, windowUsedPct: 5, windowResetAt: now + 3600_000,
+        weeklyLimit: 100, weeklyUsed: pct, weeklyUsedPct: pct, weeklyResetAt: weekEnd, parallelLimit: 0,
+      });
+      const prevState: any = {
+        activeProvider: 'gemini',
+        dataSource: 'api',
+        lastSuccessfulFetchAt: now - 60_000,
+        quota: quota(60),
+        windowAnchors: { providerId: 'gemini', window5hStartMs: now - 3600_000, window5hResetAtMs: now + 3600_000, window7dStartMs: weekEnd - 7 * 86400_000, window7dResetAtMs: weekEnd, updatedAt: now - 60_000, source: 'api' },
+      };
+      // Early reset: 60% -> 0% within the same week
+      const resetStart = codexWeeklyStart(prevState, quota(0), null, now, true);
+      expect(resetStart).to.equal(now);
+
+      // Subsequent poll in the same week keeps the advanced start
+      const laterState: any = {
+        ...prevState,
+        lastSuccessfulFetchAt: now,
+        quota: quota(0),
+        windowAnchors: { ...prevState.windowAnchors, window7dStartMs: resetStart },
+      };
+      expect(codexWeeklyStart(laterState, quota(5), null, now + 120_000, true)).to.equal(resetStart);
+
+      // Small downward adjustment (60% -> 59%) does NOT trigger reset
+      expect(codexWeeklyStart(prevState, quota(59), null, now, true)).to.equal(Math.round(weekEnd - 7 * 86400_000));
+    });
   });
 });

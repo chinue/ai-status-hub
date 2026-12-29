@@ -5,6 +5,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { CODEX_RESET_URL } from '../providers/codex/reset';
+import { ANTIGRAVITY_RESET_URL } from '../providers/gemini/reset';
 import { formatCodexReset } from '../calc';
 import { Store } from '../store';
 import { IAuthProvider } from '../providers/base/types';
@@ -12,7 +13,7 @@ import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { AutoDLWebApi } from '../providers/autodl/webApi';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling } from '../calc';
+import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling, collectWeeklyResetTimestamps } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, resolveLocalWindowStart, resolveThirdPartyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { formatAutoDLBilling, usesDailyCostWindows } from '../calc';
 import { HistoryService } from '../services/historyService';
@@ -276,9 +277,12 @@ export class DashboardPanel {
           calendarDays: dailyCosts,
           defaultModelName: config.defaultModelName,
         });
+        const curveWindow7dStart = !dailyCosts && state.quota?.has7dLimit !== false && state.windowAnchors?.providerId === state.activeProvider && state.windowAnchors.window7dResetAtMs > now
+          ? Math.round(state.windowAnchors.window7dResetAtMs - WINDOW_7D_MS)
+          : window7dStart;
         costCurveOptions = this.historyService.buildCostCurveOptions(entries, {
           window5hStartMs: window5hStart,
-          window7dStartMs: window7dStart,
+          window7dStartMs: curveWindow7dStart,
           calendarDays: dailyCosts,
         });
       }
@@ -434,7 +438,7 @@ export class DashboardPanel {
       resetIn5h: (quota || anchors) ? Math.max(0, Math.floor((effectiveWindowReset - now) / 1000)) : 0,
       resetIn7d: (quota || anchors) ? Math.max(0, Math.floor((effectiveWeeklyReset - now) / 1000)) : 0,
       resetIn5hText: t('tooltip.nextReset') + ' ' + (quota?.percentOnly ? fmtReportedResetTime(quota.windowResetAt, now) : fmtResetTime(effectiveWindowReset, WINDOW_5H_MS, now)),
-      codexResetText: state.activeProvider === 'codex' ? formatCodexReset(state.codexReset ?? null, locale, now) : '',
+      codexResetText: (state.activeProvider === 'codex' || state.activeProvider === 'gemini') ? formatCodexReset(state.codexReset ?? null, locale, now) : '',
       resetIn7dText: t('tooltip.nextReset') + ' ' + (quota?.percentOnly ? fmtReportedResetTime(quota.weeklyResetAt, now) : fmtResetTime(effectiveWeeklyReset, WINDOW_7D_MS, now)),
       resetInFable7dText: quota?.fableWeeklyResetAt == null
         ? undefined
@@ -505,9 +509,13 @@ export class DashboardPanel {
     if (entries.length === 0 && !dailyCosts) return;
     try {
       const { window5hStart, window7dStart } = this.resolveDashboardWindowStarts(state);
+      const now = Date.now();
+      const curveWindow7dStart = !dailyCosts && state.quota?.has7dLimit !== false && state.windowAnchors?.providerId === state.activeProvider && state.windowAnchors.window7dResetAtMs > now
+        ? Math.round(state.windowAnchors.window7dResetAtMs - WINDOW_7D_MS)
+        : window7dStart;
       const opts = this.historyService.buildCostCurveOptions(entries, {
         window5hStartMs: window5hStart,
-        window7dStartMs: window7dStart,
+        window7dStartMs: curveWindow7dStart,
         calendarDays: dailyCosts,
       });
       this.panel.webview.postMessage({ type: 'costCurveOptions', data: opts });
@@ -520,10 +528,16 @@ export class DashboardPanel {
     const state = this.store.getState();
     const dailyCosts = usesDailyCostWindows(state.activeProvider);
     try {
-      const points = this.historyService.buildCostCurve(state.usageEntries ?? [], window, startMs, endMs);
+      const resetTimestamps = !dailyCosts && window === '7d' && state.quota?.has7dLimit !== false
+        ? collectWeeklyResetTimestamps(state, startMs, endMs)
+        : [];
+      const points = this.historyService.buildCostCurve(state.usageEntries ?? [], window, startMs, endMs, 2000, resetTimestamps);
       const pricingBands = dailyCosts
         ? buildDeepseekPricingBands(window, startMs, endMs, ConfigService.getInstance().deepseekOffPeakDates) : undefined;
-      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands });
+      const officialUsagePoints = dailyCosts
+        ? undefined
+        : this.historyService.buildOfficialUsageCurve(state.estHistory ?? [], window, startMs, endMs);
+      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands, officialUsagePoints });
       if (dailyCosts) void this.sendOfficialCostCurve(window, startMs, endMs);
     } catch (err) {
       console.error('costCurve error', err);
@@ -1080,8 +1094,8 @@ export class DashboardPanel {
         <span class="progress-meta" id="meta-7d"></span>
         <span class="progress-cost" id="cost-7d"></span>
       </div>
-      <a id="codex-reset" class="provider-link" href="${CODEX_RESET_URL}" target="_blank" style="display:none"></a>
     </div>
+    <a id="codex-reset" class="provider-link" href="${activeProvider === 'gemini' ? ANTIGRAVITY_RESET_URL : CODEX_RESET_URL}" target="_blank" style="display:none"></a>
     <div class="progress-row" id="row-plan-month" style="${activeProvider === 'kimi' ? '' : 'display:none;'}">
       <div class="progress-labels"><span>${i18n(activeProvider === 'kimi' ? 'dashboard.kimiMonthTotal' : 'dashboard.planMonth')}</span><span id="lbl-plan-month">—</span></div>
       <div class="progress-track monthly-track">
@@ -2500,7 +2514,7 @@ export class DashboardPanel {
       chart.update('none');
     }
 
-    function renderCostCurveChart(windowKey, points, pricingBands = []) {
+    function renderCostCurveChart(windowKey, points, pricingBands = [], officialUsagePoints = []) {
       updateCostCurveTitle(windowKey, points);
       if (points && points.length) costCurveRanges[windowKey] = Number(points[0].tMs) + ':' + Number(points[points.length - 1].tMs);
       const canvas = document.getElementById(windowKey === '5h' ? 'costcurve-5h' : 'costcurve-7d');
@@ -2519,11 +2533,26 @@ export class DashboardPanel {
       const xMax = points && points.length ? Number(points[points.length - 1].tMs) : undefined;
       const rawSeries = points.map(p => ({ x: Number(p.tMs), y: p.cumulativeRmb == null ? null : Number(p.cumulativeRmb) }));
       const maxGapMs = windowKey === '5h' ? 90 * 1000 : 20 * 60 * 1000;
+      const hasResetDrop = rawSeries.some((p, i) => i > 0 && p.x === rawSeries[i - 1].x && p.y === 0);
       const series = densifyCostCurveSeries(rawSeries, maxGapMs);
 
       const chartRef = windowKey === '5h' ? costCurveChart5h : costCurveChart7d;
       const lineColor = !${dailyCosts} && windowKey === '7d' ? '#7c4dff' : '#00c853';
       const showPricingBands = ${dailyCosts};
+      const showOfficialUsage = !${dailyCosts} && Array.isArray(officialUsagePoints) && officialUsagePoints.length > 0;
+      const usageDataset = showOfficialUsage ? {
+        type: 'line',
+        label: '${i18n('dashboard.curveOfficialUsage')}',
+        data: officialUsagePoints,
+        yAxisID: 'usageY',
+        borderColor: '#ff9800',
+        borderWidth: 1.75,
+        pointRadius: officialUsagePoints.length === 1 ? 3 : 0,
+        pointHoverRadius: 4,
+        tension: 0,
+        fill: false,
+        spanGaps: true,
+      } : null;
       if (chartRef) {
         if (${dailyCosts} && (chartRef.options.scales.x.min !== xMin || chartRef.options.scales.x.max !== xMax)) {
           chartRef.data.datasets = chartRef.data.datasets.slice(0, 1);
@@ -2533,6 +2562,16 @@ export class DashboardPanel {
         setCanvasHalfHeight(canvas, chartRef);
         chartRef.data.datasets[0].data = series;
         chartRef.data.datasets[0].borderColor = lineColor;
+        chartRef.data.datasets[0].tension = hasResetDrop ? 0 : (windowKey === '7d' ? 0.35 : 0.05);
+        if (!${dailyCosts}) {
+          if (usageDataset) {
+            if (chartRef.data.datasets.length > 1) chartRef.data.datasets[1] = usageDataset;
+            else chartRef.data.datasets.push(usageDataset);
+          } else {
+            chartRef.data.datasets = chartRef.data.datasets.slice(0, 1);
+          }
+          chartRef.options.plugins.legend.display = !!usageDataset;
+        }
         if (showPricingBands) chartRef.options.plugins.costCurvePricingBands.bands = pricingBands;
         if (xMin != null && xMax != null) {
           chartRef.options.scales.x.min = xMin;
@@ -2545,7 +2584,7 @@ export class DashboardPanel {
       const style = getComputedStyle(document.body);
       const fg = style.getPropertyValue('--vscode-editor-foreground').trim() || '#cccccc';
       const tooltipMono = style.getPropertyValue('--vscode-editor-font-family').trim() || 'monospace';
-      const tension = windowKey === '7d' ? 0.35 : 0.05;
+      const tension = hasResetDrop ? 0 : (windowKey === '7d' ? 0.35 : 0.05);
       const peakColor = windowKey === '7d' ? 'rgba(255, 202, 40, 0.05)' : 'rgba(244, 67, 54, 0.05)';
       // Setting canvas.height clears its bitmap, even if the value is unchanged.
       // Size once at creation; use Chart.js resize for later ratio changes.
@@ -2594,7 +2633,7 @@ export class DashboardPanel {
         data: {
           datasets: [{
             type: 'line',
-            label: ${dailyCosts} ? '${i18n('deepseek.curveLocal')}' : windowKey,
+            label: '${i18n('deepseek.curveLocal')}',
             data: series,
             borderColor: lineColor,
             borderWidth: 2,
@@ -2602,7 +2641,7 @@ export class DashboardPanel {
             tension,
             fill: false,
             spanGaps: false,
-          }],
+          }, ...(usageDataset ? [usageDataset] : [])],
         },
         options: {
           aspectRatio,
@@ -2610,14 +2649,17 @@ export class DashboardPanel {
           interaction: { mode: 'nearest', intersect: false },
           plugins: {
             costCurvePricingBands: showPricingBands ? { bands: pricingBands } : false,
-            legend: { display: ${dailyCosts}, labels: { color: fg, boxWidth: 18, font: { size: 10 } } },
+            legend: { display: ${dailyCosts} || !!usageDataset, labels: { color: fg, boxWidth: 18, font: { size: 10 } } },
             tooltip: {
               titleFont: { family: tooltipMono, size: 12 },
               bodyFont: { family: tooltipMono, size: 12 },
               footerFont: { family: tooltipMono, size: 11 },
               callbacks: {
                 title: items => { if (!items || !items.length) return ''; const x = items[0].parsed && typeof items[0].parsed.x === 'number' ? items[0].parsed.x : NaN; return isFinite(x) ? fmtTick(x, items[0].chart.options.scales.x.max) : ''; },
-                label: ctx => (${dailyCosts} ? ctx.dataset.label + ': ' : '') + (ctx.dataset.yAxisID === 'websiteY' ? '¥' : CURRENCY_SYMBOL) + Number(ctx.parsed.y || 0).toFixed(4),
+                label: ctx => {
+                  if (ctx.dataset.yAxisID === 'usageY') return ctx.dataset.label + ': ' + Number(ctx.parsed.y || 0).toFixed(2) + '%';
+                  return (${dailyCosts} ? ctx.dataset.label + ': ' : '') + (ctx.dataset.yAxisID === 'websiteY' ? '¥' : CURRENCY_SYMBOL) + Number(ctx.parsed.y || 0).toFixed(4);
+                },
               },
             },
           },
@@ -2639,7 +2681,7 @@ export class DashboardPanel {
               grid: { display: false },
             },
             y: { ticks: { color: fg, font: { size: 10 }, callback: v => CURRENCY_SYMBOL + v }, grid: { color: fg + '22' }, beginAtZero: true },
-            ${autoDLSeparateAxis ? "websiteY: { axis: 'y', position: 'right', display: 'auto', ticks: { color: '#f44336', callback: v => '¥' + v }, grid: { drawOnChartArea: false }, beginAtZero: true }," : ''}
+            ${autoDLSeparateAxis ? "websiteY: { axis: 'y', position: 'right', display: 'auto', ticks: { color: '#f44336', callback: v => '¥' + v }, grid: { drawOnChartArea: false }, beginAtZero: true }," : (!dailyCosts ? "usageY: { axis: 'y', position: 'right', display: 'auto', ticks: { color: '#ff9800', font: { size: 10 }, callback: v => Number(Number(v).toFixed(2)) + '%' }, grid: { drawOnChartArea: false }, beginAtZero: true }," : '')}
           },
         },
       });
@@ -2654,6 +2696,9 @@ export class DashboardPanel {
       // stale data when a different window has been selected.
       if (chartRef.options.scales.x.min === x0 && chartRef.options.scales.x.max === x1) return;
       chartRef.data.datasets = chartRef.data.datasets.slice(0, 1);
+      if (!${dailyCosts} && chartRef.options.plugins && chartRef.options.plugins.legend) {
+        chartRef.options.plugins.legend.display = false;
+      }
       const status = document.getElementById('costcurve-official-' + windowKey);
       if (status && status.textContent !== '—') status.textContent = '—';
       chartRef.data.datasets[0].data = [{ x: x0, y: null }, { x: x1, y: null }];
@@ -2777,7 +2822,7 @@ export class DashboardPanel {
             if (String(msg.startMs) !== String(selected7d || '')) return;
           }
           cancelCostCurvePending(msg.window);
-          renderCostCurveChart(msg.window, msg.points, msg.pricingBands);
+          renderCostCurveChart(msg.window, msg.points, msg.pricingBands, msg.officialUsagePoints);
         }
       }
     });

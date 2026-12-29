@@ -232,4 +232,44 @@ describe('HistoryService', () => {
       expect(rows[1].data.messageCount).to.equal(2);
     });
   });
+
+  describe('buildOfficialUsageCurve', () => {
+    it('filters API entries within range, picks window pct, clamps and sorts ascending', () => {
+      const base = 1_700_000_000_000;
+      const entries = [
+        { timestamp: base + 2000, source: 'api', apiWeeklyPct: 45, apiWindowPct: 120, estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0, weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0, windowStartMs: 0, weeklyStartMs: 0 },
+        { timestamp: base + 1000, source: 'api', apiWeeklyPct: 30, apiWindowPct: 15, estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0, weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0, windowStartMs: 0, weeklyStartMs: 0 },
+        { timestamp: base + 1500, source: 'short', apiWeeklyPct: 99, apiWindowPct: 99, estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0, weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0, windowStartMs: 0, weeklyStartMs: 0 },
+        { timestamp: base + 2500, source: 'api', apiWeeklyPct: null, apiWindowPct: -5, estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0, weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0, windowStartMs: 0, weeklyStartMs: 0 },
+        { timestamp: base + 5000, source: 'api', apiWeeklyPct: 60, apiWindowPct: 40, estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0, weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0, windowStartMs: 0, weeklyStartMs: 0 },
+      ] as any[];
+      expect(svc.buildOfficialUsageCurve(entries, '7d', base, base + 3000)).to.deep.equal([
+        { x: base + 1000, y: 30 },
+        { x: base + 2000, y: 45 },
+      ]);
+      expect(svc.buildOfficialUsageCurve(entries, '5h', base, base + 3000)).to.deep.equal([
+        { x: base + 1000, y: 15 },
+        { x: base + 2000, y: 100 },
+        { x: base + 2500, y: 0 },
+      ]);
+    });
+  });
+
+  describe('buildCostCurve with weekly early resets', () => {
+    it('drops cumulative cost to 0 at reset timestamp and keeps pre-reset spend visible', () => {
+      const start = 1_700_000_000_000;
+      const reset = start + 2 * 86400_000;
+      const end = start + 7 * 86400_000;
+      const entries: UsageEntry[] = [
+        { ...makeEntry(start + 3600_000), cost: 12 },
+        { ...makeEntry(reset - 3600_000), cost: 8 },
+        { ...makeEntry(reset + 3600_000), cost: 5 },
+      ];
+      const pts = svc.buildCostCurve(entries, '7d', start, end, 500, [reset]);
+      const atReset = pts.filter(p => p.tMs === reset);
+      expect(atReset.map(p => p.cumulativeRmb)).to.deep.equal([20, 0]);
+      const postReset = pts.filter(p => p.tMs > reset && p.cumulativeRmb != null);
+      expect(postReset[postReset.length - 1].cumulativeRmb).to.equal(5);
+    });
+  });
 });

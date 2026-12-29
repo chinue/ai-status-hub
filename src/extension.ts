@@ -13,6 +13,7 @@ import { Scheduler } from './services/scheduler';
 import { KimiAuthProvider, KIMI_MEMBERSHIP_SECRET_KEY } from './providers/kimi/auth';
 import { DeepseekAuthProvider } from './providers/deepseek/auth';
 import { watchCodexReset } from './providers/codex/reset';
+import { watchAntigravityReset } from './providers/gemini/reset';
 import { StatusBarPresenter } from './presenters/statusBar';
 import { DashboardPanel } from './presenters/dashboard';
 import { log, writeApiKey, deleteApiKey, deleteOAuth } from './utils';
@@ -62,12 +63,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     provider.auth.initSecrets?.(context.secrets);
     const runtime: ProviderRuntime = {
       provider, store, cache, local, history, started: false,
-      scheduler: new Scheduler(store, provider.auth, provider.api, cache, local),
+      scheduler: new Scheduler(store, provider.auth, provider.api, cache, local, history),
     };
     runtimes.set(id, runtime);
     const cached = await cache.read();
+    const diskAnchors = await cache.readWindowAnchors(id);
     const entries = await history.readFromDisk();
     if (entries.length) store.dispatch({ type: 'API_HISTORY_LOAD', payload: entries });
+    if (diskAnchors) store.dispatch({ type: 'WINDOW_ANCHORS_SET', payload: diskAnchors });
     if (cached) {
       store.dispatch({ type: 'CACHE_LOADED', payload: cached.quota, fetchedAt: cached.fetchedAt });
       if (cached.calibration) store.dispatch({ type: 'LOCAL_ESTIMATE', payload: {
@@ -100,6 +103,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       if (enabled && !runtime.started) {
         runtime.scheduler.start();
         if (id === 'codex') runtime.stopResetWatch = watchCodexReset(store);
+        if (id === 'gemini') runtime.stopResetWatch = watchAntigravityReset(store);
       }
       if (!enabled && runtime.started) {
         runtime.stopResetWatch?.();

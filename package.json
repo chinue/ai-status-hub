@@ -2,7 +2,7 @@
   "name": "ai-status-hub",
   "displayName": "AI Status Hub",
   "description": "Monitor AI coding assistant usage and rate limits across Codex, Claude, Kimi, GLM, DeepSeek, Volcengine, Gemini, and Cursor",
-  "version": "0.7.8",
+  "version": "0.7.17",
   "publisher": "kayuii",
   "license": "MIT",
   "repository": {
@@ -269,9 +269,9 @@
         },
         "aiStatusHub.apiHistoryPersistOnExit": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "order": 69,
-          "description": "Persist API history to disk JSONL when the extension deactivates."
+          "description": "Persist API history to disk JSONL after official API updates and when the extension deactivates."
         },
         "aiStatusHub.currency": {
           "type": "string",

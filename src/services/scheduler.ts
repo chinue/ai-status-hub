@@ -6,6 +6,7 @@ import { Store } from '../store';
 import { IAuthProvider, IQuotaApiProvider, RateLimits } from '../providers/base/types';
 import { CacheService } from './cacheService';
 import { LocalUsageService } from './localUsageService';
+import type { ApiHistoryService } from './apiHistoryService';
 import { ConfigService } from '../config';
 import { log } from '../utils';
 import { DataSource, QuotaData, WindowAnchorData, WindowAnchorSource } from '../types';
@@ -43,6 +44,7 @@ export class Scheduler {
     private apiService: IQuotaApiProvider,
     private cacheService: CacheService,
     private localUsageService: LocalUsageService,
+    private apiHistoryService?: ApiHistoryService,
   ) {}
 
   private currentProviderId(): string {
@@ -245,7 +247,7 @@ export class Scheduler {
 
     const anchors = this.stateWindowAnchors(Date.now());
     const localUsage = await this.localUsageService.getLocalUsage({
-      ...(anchors.providerId === 'codex' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
+      ...(anchors.providerId === 'codex' || anchors.providerId === 'gemini' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
       weeklyResetAtMs: anchors.window7dResetAtMs,
       windowResetAtMs: anchors.window5hResetAtMs,
       dataRetentionDays: this.config.dataRetentionDays,
@@ -384,7 +386,7 @@ export class Scheduler {
     const anchors = await this.resolveWindowAnchorsFromFallbackChain(now, generation);
     if (generation !== this.generation) return;
     const localUsageFallback = await this.localUsageService.getLocalUsage({
-      ...(anchors.providerId === 'codex' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
+      ...(anchors.providerId === 'codex' || anchors.providerId === 'gemini' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
       weeklyResetAtMs: anchors.window7dResetAtMs,
       windowResetAtMs: anchors.window5hResetAtMs,
       dataRetentionDays: this.config.dataRetentionDays,
@@ -601,8 +603,8 @@ export class Scheduler {
       now,
       source === 'api' ? 'api' : 'fallback',
     );
-    if (providerId === 'codex' && quotaData.weeklyLimit > 0 && quotaData.weeklyResetAt > now) {
-      if (source === 'api') {
+    if ((providerId === 'codex' || providerId === 'gemini') && quotaData.weeklyLimit > 0 && quotaData.weeklyResetAt > now) {
+      if (providerId === 'codex' && source === 'api') {
         try {
           limits = await this.localUsageService.getRateLimits();
         } catch (err) {
@@ -615,7 +617,7 @@ export class Scheduler {
     this.store.dispatch({ type: 'WINDOW_ANCHORS_SET', payload: anchors });
 
     const localUsage = await this.localUsageService.getLocalUsage({
-      ...(anchors.providerId === 'codex' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
+      ...(anchors.providerId === 'codex' || anchors.providerId === 'gemini' ? { weeklyStartMs: anchors.window7dStartMs } : {}),
       weeklyResetAtMs: anchors.window7dResetAtMs,
       windowResetAtMs: anchors.window5hResetAtMs,
       dataRetentionDays: this.config.dataRetentionDays,
@@ -743,6 +745,7 @@ export class Scheduler {
         },
       },
     });
+    if (this.apiHistoryService) void this.apiHistoryService.persistIfEnabled();
   }
 
   private rateLimitsToQuota(rateLimits: RateLimits, now: number): QuotaData {
