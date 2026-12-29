@@ -1,5 +1,52 @@
 # ChangeLog
 
+## [0.7.21] - 2026-12-29
+
+### Changed
+
+- **紧凑化窗口估算总额显示格式**（`src/calc.ts`、`test/gemini.test.ts`）：去掉斜杠前后空格，由 `($13.90 / $130)` 调整为 `($13.90/$130)`。
+
+### 验证
+
+- 类型检查、656 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.20] - 2026-12-29
+
+### Fixed
+
+- **修复 Cost Curve 标题估算总额的两项 Medium 审查问题**（`src/presenters/dashboard.ts`、`test/gemini.test.ts`）：
+  - `sendCostCurve()` 同步增加 `hasQuotaData(state)` 与 `has5hLimit`/`has7dLimit` 守卫，与进度条启用条件保持一致。
+  - 提前重置后仅使用最后一个重置点之后的官方 API 快照计算 `titleOfficialPct`，避免用重置前高百分比除重置后小金额；当前活跃窗口无历史 API 点且未发生重置时回退使用实时 `windowPct`/`weeklyPct`。
+  - 补充边界测试（`usedPct === 2`、`NaN`/`Infinity`、负数、尾部 `null`、空数组、`compact` 非空标签）。
+
+### 验证
+
+- 类型检查、656 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.19] - 2026-12-29
+
+### Added
+
+- **Cost Curve 5H / 7D 标题显示估算可用总金额（覆盖所有非纯 API 供应商）**（`src/calc.ts`、`src/presenters/dashboard.ts`、`test/gemini.test.ts`）：
+  - `formatCostCurveTitle()` 支持可选 `officialPct` 参数，使用内联自包含计算（兼容 `esbuild` 生产序列化），在非 `compact` 模式下显示为 `5H ($13.90 / $130)` / `7D (¥70.00 / ¥1200)`。
+  - 低于 `2%`、金额为 `0`、无官方百分比或 DeepSeek / AutoDL（`compact: true`）保持原有显示不变。
+
+### 验证
+
+- 类型检查、656 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.18] - 2026-12-29
+
+### Added
+
+- **Dashboard 5H / 7D 窗口估算可用总金额显示**（`src/calc.ts`、`src/presenters/dashboard.ts`、`test/gemini.test.ts`）：
+  - 新增 `estimateWindowBudget()` 与 `formatWindowCostWithBudget()`：根据当前窗口已用金额和官方使用率估算总可用金额，采用最近邻取整（`Math.round`），显示格式如 `($13.90 / $130)`。
+  - 使用率低于 `2%`、金额为 `0` 或纯 API 供应商（DeepSeek、AutoDL）时不估算，保持原有金额显示。
+
+### 验证
+
+- 类型检查、655 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.17] - 2026-12-29
 
 ### Fixed

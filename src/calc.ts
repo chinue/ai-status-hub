@@ -617,6 +617,27 @@ export function fmtDateTime(ms: number): string {
   return `${y}-${m}-${day} ${hh}:${min}:${ss}`;
 }
 
+/** Estimate total window budget from spent cost and official usage %, rounded to nearest integer. */
+export function estimateWindowBudget(usedCost: number, usedPct: number, currencySymbol: string): string | null {
+  if (!Number.isFinite(usedCost) || !Number.isFinite(usedPct) || usedCost <= 0 || usedPct < 2) return null;
+  const total = Math.round(usedCost / (usedPct / 100));
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return `${currencySymbol}${total}`;
+}
+
+/** Format a window cost label with optional estimated total, e.g. "($13.90 / $130)". */
+export function formatWindowCostWithBudget(
+  usedCost: number,
+  usedPct: number | undefined,
+  currencySymbol: string,
+  enabled: boolean,
+): string {
+  const costText = fmtCurrency(usedCost, currencySymbol);
+  if (!enabled || usedPct == null) return costText;
+  const budget = estimateWindowBudget(usedCost, usedPct, currencySymbol);
+  return budget ? `(${costText}/${budget})` : costText;
+}
+
 /** Format currency with given symbol and 2 decimals. */
 export function fmtCurrency(n: number, currencySymbol = '$'): string {
   const safe = isFinite(n) ? n : 0;
@@ -1507,12 +1528,17 @@ export function calculateHeatmapLayout(width: number, columns: number) {
 }
 
 /** Curve samples already contain cumulative cost; trailing future gaps are not zero usage. */
-export function formatCostCurveTitle(label: string, points: Array<{ cumulativeRmb: number | null }>, symbol: string, compact = false): string {
+export function formatCostCurveTitle(label: string, points: Array<{ cumulativeRmb: number | null }>, symbol: string, compact = false, officialPct?: number): string {
   for (let i = points.length - 1; i >= 0; i--) {
     const cost = points[i].cumulativeRmb;
     if (typeof cost === 'number' && Number.isFinite(cost)) {
       const amount = symbol + cost.toFixed(2);
-      return compact ? (label ? label + ' ' : '') + amount : label + ' (' + amount + ')';
+      if (compact) return (label ? label + ' ' : '') + amount;
+      // Self-contained calculation so .toString() serialization remains safe under esbuild.
+      const total = typeof officialPct === 'number' && Number.isFinite(officialPct) && officialPct >= 2 && cost > 0
+        ? Math.round(cost / (officialPct / 100)) : 0;
+      const body = Number.isFinite(total) && total > 0 ? amount + '/' + symbol + total : amount;
+      return label + ' (' + body + ')';
     }
   }
   return label;

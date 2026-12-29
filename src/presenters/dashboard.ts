@@ -13,7 +13,7 @@ import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { AutoDLWebApi } from '../providers/autodl/webApi';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling, collectWeeklyResetTimestamps } from '../calc';
+import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling, collectWeeklyResetTimestamps, formatWindowCostWithBudget } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, resolveLocalWindowStart, resolveThirdPartyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { formatAutoDLBilling, usesDailyCostWindows } from '../calc';
 import { HistoryService } from '../services/historyService';
@@ -463,12 +463,22 @@ export class DashboardPanel {
         : undefined,
       providerType: state.activeProvider,
       cost5h: le?.cost5h ?? 0,
-      cost5hText: fmtCurrency(le?.cost5h ?? 0, config.currencyForProvider(state.activeProvider).symbol),
+      cost5hText: formatWindowCostWithBudget(
+        le?.cost5h ?? 0,
+        windowPct,
+        config.currencyForProvider(state.activeProvider).symbol,
+        !usesDailyCostWindows(state.activeProvider) && hasQuotaData(state) && quota?.has5hLimit !== false,
+      ),
       officialCostDayStartMs: usesDailyCostWindows(state.activeProvider) ? deepseekCalendarWindows(now).dayStart : undefined,
       officialCostWeekStartMs: usesDailyCostWindows(state.activeProvider) ? deepseekCalendarWindows(now).weekStart : undefined,
       costDay: le?.costToday ?? 0,
       cost7d: le?.cost7d ?? 0,
-      cost7dText: fmtCurrency(le?.cost7d ?? 0, config.currencyForProvider(state.activeProvider).symbol),
+      cost7dText: formatWindowCostWithBudget(
+        le?.cost7d ?? 0,
+        weeklyPct,
+        config.currencyForProvider(state.activeProvider).symbol,
+        !usesDailyCostWindows(state.activeProvider) && hasQuotaData(state) && quota?.has7dLimit !== false,
+      ),
       tokensIn5h: le?.tokensIn5h ?? 0,
       tokensOut5h: le?.tokensOut5h ?? 0,
       tokensCacheRead5h: le?.tokensCacheRead5h ?? 0,
@@ -534,10 +544,26 @@ export class DashboardPanel {
       const points = this.historyService.buildCostCurve(state.usageEntries ?? [], window, startMs, endMs, 2000, resetTimestamps);
       const pricingBands = dailyCosts
         ? buildDeepseekPricingBands(window, startMs, endMs, ConfigService.getInstance().deepseekOffPeakDates) : undefined;
-      const officialUsagePoints = dailyCosts
-        ? undefined
-        : this.historyService.buildOfficialUsageCurve(state.estHistory ?? [], window, startMs, endMs);
-      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands, officialUsagePoints });
+      const hasWindowLimit = window === '7d' ? state.quota?.has7dLimit !== false : state.quota?.has5hLimit !== false;
+      const officialUsagePoints = !dailyCosts && hasQuotaData(state) && hasWindowLimit
+        ? this.historyService.buildOfficialUsageCurve(state.estHistory ?? [], window, startMs, endMs)
+        : undefined;
+      let titleOfficialPct: number | undefined;
+      if (!dailyCosts && hasQuotaData(state) && hasWindowLimit) {
+        const latestReset = resetTimestamps.length > 0 ? resetTimestamps[resetTimestamps.length - 1] : undefined;
+        const eligible = officialUsagePoints
+          ? (latestReset !== undefined ? officialUsagePoints.filter(p => p.x >= latestReset) : officialUsagePoints)
+          : [];
+        if (eligible.length > 0) {
+          titleOfficialPct = eligible[eligible.length - 1].y;
+        } else {
+          const now = Date.now();
+          if (startMs <= now && now <= endMs && latestReset === undefined) {
+            titleOfficialPct = window === '7d' ? resolveWeeklyPct(state) : resolveWindowPct(state);
+          }
+        }
+      }
+      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands, officialUsagePoints, titleOfficialPct });
       if (dailyCosts) void this.sendOfficialCostCurve(window, startMs, endMs);
     } catch (err) {
       console.error('costCurve error', err);
@@ -2317,10 +2343,11 @@ export class DashboardPanel {
     const costCurveTitle = ${formatCostCurveTitle.toString()};
     const formatDeepseekDay = ${formatDeepseekDay.toString()};
     const costCurveRanges = {};
-    function updateCostCurveTitle(windowKey, points) {
+    function updateCostCurveTitle(windowKey, points, titleOfficialPct) {
       const title = document.getElementById('costcurve-title-' + windowKey);
+      const pct = typeof titleOfficialPct === 'number' && isFinite(titleOfficialPct) ? titleOfficialPct : undefined;
       const text = costCurveTitle(${dailyCosts} ? '' : (windowKey === '5h'
-        ? '${i18n('dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}'), points || [], CURRENCY_SYMBOL, ${dailyCosts}) || '—';
+        ? '${i18n('dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}'), points || [], CURRENCY_SYMBOL, ${dailyCosts}, pct) || '—';
       if (title && title.textContent !== text) title.textContent = text;
     }
     let costCurveOptions = null;
@@ -2514,8 +2541,8 @@ export class DashboardPanel {
       chart.update('none');
     }
 
-    function renderCostCurveChart(windowKey, points, pricingBands = [], officialUsagePoints = []) {
-      updateCostCurveTitle(windowKey, points);
+    function renderCostCurveChart(windowKey, points, pricingBands = [], officialUsagePoints = [], titleOfficialPct) {
+      updateCostCurveTitle(windowKey, points, titleOfficialPct);
       if (points && points.length) costCurveRanges[windowKey] = Number(points[0].tMs) + ':' + Number(points[points.length - 1].tMs);
       const canvas = document.getElementById(windowKey === '5h' ? 'costcurve-5h' : 'costcurve-7d');
       if (!canvas || typeof Chart === 'undefined') return;
@@ -2822,7 +2849,7 @@ export class DashboardPanel {
             if (String(msg.startMs) !== String(selected7d || '')) return;
           }
           cancelCostCurvePending(msg.window);
-          renderCostCurveChart(msg.window, msg.points, msg.pricingBands, msg.officialUsagePoints);
+          renderCostCurveChart(msg.window, msg.points, msg.pricingBands, msg.officialUsagePoints, msg.titleOfficialPct);
         }
       }
     });

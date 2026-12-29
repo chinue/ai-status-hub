@@ -873,5 +873,37 @@ describe('Gemini provider', () => {
       // Small downward adjustment (60% -> 59%) does NOT trigger reset
       expect(codexWeeklyStart(prevState, quota(59), null, now, true)).to.equal(Math.round(weekEnd - 7 * 86400_000));
     });
+
+    it('estimates total window budget when usage >= 2% and rounds to nearest integer', () => {
+      const { estimateWindowBudget, formatWindowCostWithBudget } = require('../src/calc');
+      expect(estimateWindowBudget(13.9, 10.69, '$')).to.equal('$130');
+      expect(estimateWindowBudget(1.0, 1.99, '$')).to.equal(null);
+      expect(estimateWindowBudget(0, 20, '$')).to.equal(null);
+      expect(estimateWindowBudget(12.3, 10, '¥')).to.equal('¥123');
+      expect(formatWindowCostWithBudget(13.9, 10.69, '$', true)).to.equal('($13.90/$130)');
+      expect(formatWindowCostWithBudget(1.5, 1.5, '$', true)).to.equal('$1.50');
+      expect(formatWindowCostWithBudget(13.9, 10.69, '$', false)).to.equal('$13.90');
+    });
+
+    it('includes estimated total budget in non-compact cost curve titles when official pct >= 2%', () => {
+      const { formatCostCurveTitle, estimateWindowBudget } = require('../src/calc');
+      const pts = [{ cumulativeRmb: 13.9 }];
+      expect(formatCostCurveTitle('5H', pts, '$', false, 10.69)).to.equal('5H ($13.90/$130)');
+      expect(formatCostCurveTitle('7D', pts, '¥', false, 10)).to.equal('7D (¥13.90/¥139)');
+      expect(formatCostCurveTitle('5H', pts, '$', false, 1.5)).to.equal('5H ($13.90)');
+      expect(formatCostCurveTitle('5H', pts, '$', false)).to.equal('5H ($13.90)');
+      expect(formatCostCurveTitle('', pts, '¥', true, 10)).to.equal('¥13.90');
+      expect(formatCostCurveTitle('5H', pts, '$', true, 10)).to.equal('5H $13.90');
+      expect(formatCostCurveTitle('5H', [{ cumulativeRmb: 13.9 }, { cumulativeRmb: null }], '$', false, 10.69)).to.equal('5H ($13.90/$130)');
+      expect(formatCostCurveTitle('5H', [], '$', false, 10)).to.equal('5H');
+      expect(formatCostCurveTitle('5H', [{ cumulativeRmb: 0 }], '$', false, 10)).to.equal('5H ($0.00)');
+      expect(formatCostCurveTitle('5H', [{ cumulativeRmb: 2 }], '$', false, 2)).to.equal('5H ($2.00/$100)');
+      expect(formatCostCurveTitle('5H', [{ cumulativeRmb: 2 }], '$', false, Number.NaN)).to.equal('5H ($2.00)');
+      expect(formatCostCurveTitle('5H', [{ cumulativeRmb: 0.004 }], '$', false, 2)).to.equal('5H ($0.00)');
+      expect(estimateWindowBudget(2, 2, '$')).to.equal('$100');
+      expect(estimateWindowBudget(-5, 10, '$')).to.equal(null);
+      expect(estimateWindowBudget(5, Number.POSITIVE_INFINITY, '$')).to.equal(null);
+      expect(estimateWindowBudget(0.004, 2, '$')).to.equal(null);
+    });
   });
 });
