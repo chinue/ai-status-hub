@@ -3,6 +3,7 @@
 // Provider boundary: Google Cloud Code Assist internal quota API (OAuth)
 
 import { IQuotaApiProvider, ApiResult, FetchQuotaOptions, UnifiedQuota } from '../base/types';
+import { hasExpiredQuotaReset } from '../../calc';
 import { ConfigService } from '../../config';
 import { makeT } from '../../i18n';
 import { log } from '../../utils';
@@ -192,7 +193,8 @@ export class GeminiApiProvider implements IQuotaApiProvider {
       return { ok: false, error: t('gemini.oauthRequired'), networkError: false };
     }
 
-    if (this.usageCache?.token === token && this.usageCache.expiresAt > Date.now()) {
+    const now = Date.now();
+    if (this.usageCache?.token === token && this.usageCache.expiresAt > now && !hasExpiredQuotaReset(this.usageCache.quota, now)) {
       return { ok: true, data: this.usageCache.quota };
     }
 

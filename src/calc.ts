@@ -828,6 +828,19 @@ export function resolveLocalWindowStart(resetAtMs: number | undefined, windowMs:
   return start >= nowMs ? nowMs - windowMs : start;
 }
 
+/** Return true if any active quota window reset timestamp in a cached snapshot has already elapsed. */
+export function hasExpiredQuotaReset(quota: QuotaData | null | undefined, now = Date.now()): boolean {
+  if (!quota) return false;
+  const resets = [
+    quota.windowResetAt,
+    quota.weeklyResetAt,
+    quota.fableWeeklyResetAt,
+    quota.thirdParty5hResetAt,
+    quota.thirdPartyWeeklyResetAt,
+  ];
+  return resets.some(r => typeof r === 'number' && Number.isFinite(r) && r > 0 && r <= now);
+}
+
 /** Resolve third-party (Claude/GPT) quota percentage, resetting to 0 once its reset timestamp passes. */
 export function resolveThirdPartyPct(usedPct: number | undefined, resetAtMs: number | undefined, nowMs = Date.now()): number | undefined {
   if (typeof usedPct !== 'number' || !Number.isFinite(usedPct)) return undefined;

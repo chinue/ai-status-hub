@@ -4,6 +4,7 @@
 
 import nodeFetch from 'node-fetch';
 import { IQuotaApiProvider, ApiResult, FetchQuotaOptions, UnifiedQuota } from '../base/types';
+import { hasExpiredQuotaReset } from '../../calc';
 import { log } from '../../utils';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
@@ -222,7 +223,8 @@ export class ClaudeApiProvider implements IQuotaApiProvider {
   }
 
   async fetchQuota(token: string, options?: FetchQuotaOptions): Promise<ApiResult> {
-    if (this.usageCache?.token === token && this.usageCache.expiresAt > Date.now()) {
+    const now = Date.now();
+    if (this.usageCache?.token === token && this.usageCache.expiresAt > now && !hasExpiredQuotaReset(this.usageCache.quota, now)) {
       return { ok: true, data: this.usageCache.quota };
     }
 

@@ -546,7 +546,9 @@ export class DashboardPanel {
         ? buildDeepseekPricingBands(window, startMs, endMs, ConfigService.getInstance().deepseekOffPeakDates) : undefined;
       const hasWindowLimit = window === '7d' ? state.quota?.has7dLimit !== false : state.quota?.has5hLimit !== false;
       const officialUsagePoints = !dailyCosts && hasQuotaData(state) && hasWindowLimit
-        ? this.historyService.buildOfficialUsageCurve(state.estHistory ?? [], window, startMs, endMs)
+        ? this.historyService.buildOfficialUsageCurve(
+            state.estHistory ?? [], window, startMs, endMs, state.activeProvider !== 'glm',
+          )
         : undefined;
       let titleOfficialPct: number | undefined;
       if (!dailyCosts && hasQuotaData(state) && hasWindowLimit) {

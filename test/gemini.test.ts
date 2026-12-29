@@ -905,5 +905,16 @@ describe('Gemini provider', () => {
       expect(estimateWindowBudget(5, Number.POSITIVE_INFINITY, '$')).to.equal(null);
       expect(estimateWindowBudget(0.004, 2, '$')).to.equal(null);
     });
+
+    it('detects expired quota reset timestamps to invalidate stale provider caches', () => {
+      const { hasExpiredQuotaReset } = require('../src/calc');
+      const now = 1_700_000_000_000;
+      expect(hasExpiredQuotaReset(null, now)).to.equal(false);
+      expect(hasExpiredQuotaReset({ windowResetAt: now + 1000, weeklyResetAt: now + 2000 }, now)).to.equal(false);
+      expect(hasExpiredQuotaReset({ windowResetAt: 0, weeklyResetAt: now + 2000 }, now)).to.equal(false);
+      expect(hasExpiredQuotaReset({ windowResetAt: now, weeklyResetAt: now + 2000 }, now)).to.equal(true);
+      expect(hasExpiredQuotaReset({ windowResetAt: now + 1000, thirdParty5hResetAt: now - 1 }, now)).to.equal(true);
+      expect(hasExpiredQuotaReset({ windowResetAt: now + 1000, thirdPartyWeeklyResetAt: now - 1 }, now)).to.equal(true);
+    });
   });
 });

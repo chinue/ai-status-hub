@@ -1,5 +1,29 @@
 # ChangeLog
 
+## [0.7.23] - 2026-12-29
+
+### Fixed
+
+- **修复双 Agent 审查发现的 GLM 滚动窗口回归与配额缓存过期失效 Bug**：
+  - **配额缓存重置失效**（`src/calc.ts`、`src/providers/gemini/api.ts`、`src/providers/claude/api.ts`）：新增 `hasExpiredQuotaReset()`，当缓存快照中任意活跃窗口的 `resetAt` 已过期（`0 < resetAt <= now`）时立即失效重拉，彻底消除窗口刚重置后多窗口交替返回旧窗口百分比（如 `13.27%`）的问题。
+  - **GLM 滚动 5h 曲线回归**（`src/services/historyService.ts`、`src/presenters/dashboard.ts`）：`buildOfficialUsageCurve()` 新增可选参数 `matchWindowStart = true`，对 `glm` 滚动 5h 窗口传 `false`，避免丢弃超过 60s 的历史官方点。
+  - **测试与换行规范**（`test/historyService.test.ts`）：统一 CRLF 换行，将 `5h` 过滤用例归位到 `buildOfficialUsageCurve` 并补充滚动窗口、`±60s` 边界与 `hasExpiredQuotaReset()` 测试。
+
+### 验证
+
+- 类型检查、658 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.22] - 2026-12-29
+
+### Fixed
+
+- **修复 5H 官方使用率曲线起始值异常跳变的问题**（`src/services/historyService.ts`、`test/historyService.test.ts`）：
+  - `buildOfficialUsageCurve()` 在 `5h` 窗口下按 `windowStartMs` 过滤掉刚过重置点时混入的上一周期缓存快照（如 `20:27:30` / `20:28:30` 仍携带 `winStart=15:26:45` 的 `13.27%`），使新窗口曲线干净地从 `0%` 开始并正确自动缩放右轴。
+
+### 验证
+
+- 类型检查、657 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.21] - 2026-12-29
 
 ### Changed

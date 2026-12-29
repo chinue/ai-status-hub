@@ -42,8 +42,8 @@ describe('Claude OAuth usage response', () => {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          five_hour: { utilization: 12, resets_at: '2026-09-06T05:00:00Z' },
-          seven_day: { utilization: 34, resets_at: '2026-09-13T00:00:00Z' },
+          five_hour: { utilization: 12, resets_at: new Date(Date.now() + 3600_000).toISOString() },
+          seven_day: { utilization: 34, resets_at: new Date(Date.now() + 7 * 86400_000).toISOString() },
           limits: [],
         }),
       };
@@ -64,8 +64,8 @@ describe('Claude OAuth usage response', () => {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          five_hour: { utilization: 12, resets_at: '2026-09-06T05:00:00Z' },
-          seven_day: { utilization: 34, resets_at: '2026-09-13T00:00:00Z' },
+          five_hour: { utilization: 12, resets_at: new Date(Date.now() + 3600_000).toISOString() },
+          seven_day: { utilization: 34, resets_at: new Date(Date.now() + 7 * 86400_000).toISOString() },
           limits: [],
         }),
       };

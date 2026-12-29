@@ -575,11 +575,15 @@ export class HistoryService {
     window: '5h' | '7d',
     startMs: number,
     endMs: number,
+    matchWindowStart = true,
   ): Array<{ x: number; y: number }> {
     const out: Array<{ x: number; y: number }> = [];
     for (const e of entries) {
       if (e.source !== 'api') continue;
       if (e.timestamp < startMs || e.timestamp > endMs) continue;
+      // Exclude stale cached snapshots belonging to the previous 5h window right after reset.
+      if (matchWindowStart && window === '5h' && typeof e.windowStartMs === 'number' && Number.isFinite(e.windowStartMs)
+        && e.windowStartMs > 0 && Math.abs(e.windowStartMs - startMs) > 60_000) continue;
       const pct = window === '7d' ? e.apiWeeklyPct : e.apiWindowPct;
       if (typeof pct !== 'number' || !Number.isFinite(pct)) continue;
       out.push({ x: e.timestamp, y: Math.max(0, Math.min(100, pct)) });

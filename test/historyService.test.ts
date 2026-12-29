@@ -253,6 +253,33 @@ describe('HistoryService', () => {
         { x: base + 2500, y: 0 },
       ]);
     });
+
+    it('excludes stale previous-window 5h samples only when matchWindowStart is enabled', () => {
+      const prevStart = 1_700_000_000_000;
+      const start = prevStart + 5 * 3600_000;
+      const end = start + 5 * 3600_000;
+      const row = (ts: number, pct: number, ws: number) => ({
+        timestamp: ts, source: 'api', apiWeeklyPct: 5, apiWindowPct: pct,
+        estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0,
+        weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0,
+        windowStartMs: ws, weeklyStartMs: 0,
+      });
+      const entries = [
+        row(start + 15_000, 0, start),
+        row(start + 30_000, 0.5, start - 60_000),      // within ±60s: kept
+        row(start + 45_000, 13.27, prevStart),         // stale prev window: dropped when matched
+        row(start + 75_000, 1.5, start),
+      ] as any[];
+      expect(svc.buildOfficialUsageCurve(entries, '5h', start, end)).to.deep.equal([
+        { x: start + 15_000, y: 0 },
+        { x: start + 30_000, y: 0.5 },
+        { x: start + 75_000, y: 1.5 },
+      ]);
+      // Rolling windows (e.g. GLM) pass matchWindowStart = false and retain all points.
+      expect(svc.buildOfficialUsageCurve(entries, '5h', start, end, false)).to.have.length(4);
+      // 7d window does not filter on windowStartMs.
+      expect(svc.buildOfficialUsageCurve(entries, '7d', start, end)).to.have.length(4);
+    });
   });
 
   describe('buildCostCurve with weekly early resets', () => {
@@ -271,5 +298,6 @@ describe('HistoryService', () => {
       const postReset = pts.filter(p => p.tMs > reset && p.cumulativeRmb != null);
       expect(postReset[postReset.length - 1].cumulativeRmb).to.equal(5);
     });
+
   });
 });
