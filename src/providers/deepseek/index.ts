@@ -1,6 +1,6 @@
 // DESIGN: v2-provider-abstraction.md#deepseek-provider
 import { IProvider } from '../base/types';
-import { ClaudeLocalParser } from '../claude/localParser';
+import { DeepseekLocalParser } from './localParser';
 import { DeepseekApiProvider } from './api';
 import { DeepseekAuthProvider } from './auth';
 import { DeepseekPricingProvider } from './pricing';
@@ -12,7 +12,7 @@ export function createDeepseekProvider(): IProvider {
   const api = new DeepseekApiProvider();
   const name = makeT(ConfigService.getInstance().effectiveLanguage)('provider.deepseek');
   return { id: 'deepseek', displayName: name, currency: { code: 'CNY', symbol: '¥' },
-    api, auth, localUsage: new ClaudeLocalParser('deepseek'),
+    api, auth, localUsage: new DeepseekLocalParser(),
     pricing: new DeepseekPricingProvider(),
     ui: { mainIcon: '🐋', statusBarName: name, dashboardTitle: name, displayName: name,
       officialUrl: 'https://api-docs.deepseek.com/zh-cn/quick_start/pricing/', extensionDisplayName: 'AI Status Hub' } };

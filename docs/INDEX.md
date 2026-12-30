@@ -199,6 +199,7 @@ calc.ts 同步本地估算设计，types.ts / base/types.ts 同步 Phase 2 和 P
 | 代码文件 | 设计文档 | 说明 |
 |---|---|---|
 | src/providers/deepseek/index.ts | v2-provider-abstraction.md#deepseek-provider | 独立官方供应商 |
+| src/providers/deepseek/localParser.ts | v2-provider-abstraction.md#deepseek-provider | DeepSeek Harness (`~/.dsh/sessions`) 多帧 zstd 本地解析与 Claude 日志合并 |
 | src/providers/deepseek/api.ts | v2-provider-abstraction.md#deepseek-provider | 官方只读余额 API |
 | src/providers/deepseek/auth.ts | v2-provider-abstraction.md#deepseek-provider | API Key 验证、私有存储和退出 |
 | src/providers/deepseek/pricing.ts | v2-provider-abstraction.md#deepseek-provider | Flash/Pro、CNY/USD、峰谷价格 |

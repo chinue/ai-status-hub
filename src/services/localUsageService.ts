@@ -420,10 +420,11 @@ export class LocalUsageService {
       });
       if (this.sharedCache) {
         const cfg = ConfigService.getInstance();
-        // Ignore snapshots from windows that still assign wzopt-ds41 AutoDL calls to DeepSeek.
-        const version = this.provider.id === 'autodl' || this.provider.id === 'deepseek'
-          ? 'local-usage-v6' : this.provider.id === 'codex'
-            ? JSON.stringify(['codex-v4', ...cfg.codexThirdPartyModels]) : 'local-usage-v3';
+        // Ignore snapshots from windows missing wzopt-ds41 AutoDL routing or DeepSeek Harness (~/.dsh) logs.
+        const version = this.provider.id === 'deepseek'
+          ? 'local-usage-v7' : this.provider.id === 'autodl'
+            ? 'local-usage-v6' : this.provider.id === 'codex'
+              ? JSON.stringify(['codex-v4', ...cfg.codexThirdPartyModels]) : 'local-usage-v3';
         const key = JSON.stringify([version, this.provider.id, this.clineRoots, opts?.dataRetentionDays ?? 365,
           cfg.claudeLogSessionProviders, cfg.claudeLogModelProviders, cfg.claudeLogGlmVolcengineCutover]);
         this.sharedUsage = await this.sharedCache.collectLocalUsage(key, collect,

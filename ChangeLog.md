@@ -1,5 +1,32 @@
 # ChangeLog
 
+## [0.7.27] - 2026-12-30
+
+### Fixed
+
+- **修复双 Agent 审查发现的 `DeepseekLocalParser` 全部 High 与 Medium 问题**（`src/services/localUsageService.ts`、`src/providers/deepseek/localParser.ts`、`test/deepseekLocalParser.test.ts`、`docs/INDEX.md`）：
+  - **共享快照版本升级**：将 `deepseek` 缓存版本升至 `'local-usage-v7'`（`autodl` 保持 `'local-usage-v6'`），避免升级后命中缺少 `~/.dsh/sessions` 的旧快照。
+  - **精确多帧 zstd 解码与安全上限**：改用 `zlib.zstdDecompressSync(..., { info: true, maxOutputLength })` 并按 `engine.bytesWritten` 精确推进，彻底避免半截尾帧 magic 丢失与偶发 magic 碰撞丢帧，同时限制单帧解压上限（16 MiB）和单次读取上限（64 MiB）。
+  - **截断/重写检测与冷文件保留天数**：增加 `existing.size <= stat.size` 与 `LocalUsageService.jsonlCheckpoint()` 前缀校验；冷文件跳过缓存绑定 `coldRetentionDays`，调大保留天数后自动重扫。
+  - **严格字段校验与去重作用域**：`json.seq` 回退 ID 绑定会话目录且校验 `Number.isFinite`；`json.time` 缺失/非法直接跳过；`toInt` 改为严格数字解析；`isOfficialDeepseekDshSource` 校验 `typeof === 'string'`。
+  - **规范与测试**：两个新文件转为纯 CRLF，补充 `docs/INDEX.md` 映射，并增加零 token、非法时间戳、`seq` 跨文件防碰撞、2 字节半截尾帧重试与截断重置测试。
+
+### 验证
+
+- 类型检查、664 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.26] - 2026-12-30
+
+### Added
+
+- **新增 DeepSeek Harness（`~/.dsh/sessions`）官方本地用量统计**（`src/providers/deepseek/localParser.ts`、`src/providers/deepseek/index.ts`、`test/deepseekLocalParser.test.ts`）：
+  - 新增 `DeepseekLocalParser` 解析 `~/.dsh/sessions/**/session.v4.jsonl.zstd` 多帧 zstd 会话日志（使用 Node 内置 `zlib.zstdDecompressSync`，零新增依赖，支持增量追加读取与 `messageId` 去重）。
+  - 严格仅统计官方账号来源（`deepseek` / `deepseek-account` / `deepseek-official`），自动排除本地 `llama` 模型（如 `local-deepseek-v4.1-flash`），并与原有 `ClaudeLocalParser('deepseek')` 合并。
+
+### 验证
+
+- 类型检查、664 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.25] - 2026-12-30
 
 ### Fixed
