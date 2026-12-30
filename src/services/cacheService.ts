@@ -5,7 +5,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { CachedData, WindowAnchorData } from '../types';
 import { RateLimits, UnifiedUsageEntry } from '../providers/base/types';
 
@@ -276,6 +276,28 @@ export class CacheService {
     }
   }
 
+  private async atomicWriteJson(file: string, payload: unknown): Promise<void> {
+    const tmp = `${file}.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}.tmp`;
+    try {
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(tmp, JSON.stringify(payload, null, 2));
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await fs.rename(tmp, file);
+          return;
+        } catch (err: any) {
+          if ((err?.code === 'EPERM' || err?.code === 'EBUSY') && attempt < 2) {
+            await new Promise(resolve => setTimeout(resolve, 30 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
+      }
+    } catch {
+      try { await fs.unlink(tmp); } catch { /* ignore cleanup errors */ }
+    }
+  }
+
   async write(data: CachedData): Promise<void> {
     const payload = {
       version: CURRENT_VERSION,
@@ -283,12 +305,7 @@ export class CacheService {
       writtenAt: new Date().toISOString(),
       data,
     };
-    try {
-      await fs.mkdir(path.dirname(this.cacheFile), { recursive: true });
-      await fs.writeFile(this.cacheFile, JSON.stringify(payload, null, 2));
-    } catch {
-      // ignore write errors
-    }
+    await this.atomicWriteJson(this.cacheFile, payload);
   }
 
   async clear(): Promise<void> {
@@ -328,12 +345,6 @@ export class CacheService {
       writtenAt: new Date().toISOString(),
       data: anchors,
     };
-    const file = this.windowAnchorFile(providerId);
-    try {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, JSON.stringify(payload, null, 2));
-    } catch {
-      // ignore write errors
-    }
+    await this.atomicWriteJson(this.windowAnchorFile(providerId), payload);
   }
 }

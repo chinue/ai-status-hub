@@ -190,8 +190,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         await context.secrets.delete('aiStatusHub.oauthCredentials');
         await context.secrets.delete(KIMI_MEMBERSHIP_SECRET_KEY);
       } else {
-        await deleteApiKey(context.secrets);
-        await deleteOAuth(context.secrets);
+        // CLI-managed providers (Codex/Claude) must never delete Kimi's private SecretStorage keys.
+        void vscode.window.showInformationMessage(
+          `${runtime.provider.ui.displayName} credentials are managed by its official CLI.`,
+        );
+        return;
       }
       runtime.provider.auth.invalidate();
       if (runtime.provider.id === 'autodl') {
@@ -203,11 +206,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       runtime.local.invalidate();
       runtime.store.dispatch({ type: 'SIGN_OUT' });
     })),
-    vscode.commands.registerCommand('aiStatusHub.setApiKey', () => enqueue(() => promptForApiKey(context))),
+    vscode.commands.registerCommand('aiStatusHub.setApiKey', () => promptForApiKey(context, () => {
+      const kimi = runtimes.get('kimi');
+      if (kimi) {
+        kimi.provider.auth.invalidate();
+        kimi.scheduler.force();
+      }
+    })),
     vscode.commands.registerCommand('aiStatusHub.togglePause', () => enqueue(async () => {
       const next = !context.globalState.get<boolean>(PAUSE_STATE_KEY, false);
       await context.globalState.update(PAUSE_STATE_KEY, next);
-      for (const runtime of runtimes.values()) runtime.store.dispatch({ type: 'UI_SET_PAUSED', payload: next });
+      for (const runtime of runtimes.values()) {
+        runtime.store.dispatch({ type: 'UI_SET_PAUSED', payload: next });
+        if (!next && runtime.started) runtime.scheduler.force();
+      }
       await vscode.workspace.getConfiguration('aiStatusHub').update('_pauseSignal', Date.now(), true);
     })),
     vscode.commands.registerCommand('aiStatusHub.openSettings', () => {
@@ -260,15 +272,16 @@ export async function deactivate(): Promise<void> {
   log('AI Status Hub deactivated');
 }
 
-async function promptForApiKey(context: vscode.ExtensionContext): Promise<void> {
+async function promptForApiKey(context: vscode.ExtensionContext, onSaved?: () => void): Promise<void> {
   const value = await vscode.window.showInputBox({
-    title: 'AI Status Hub – Set API Key',
-    prompt: 'Paste your OpenAI API key (sk-...).',
+    title: 'AI Status Hub – Set Kimi API Key',
+    prompt: 'Paste your Kimi API key (sk-...).',
     password: true,
     ignoreFocusOut: true,
     placeHolder: 'sk-...',
   });
   if (!value?.trim()) return;
   await writeApiKey(context.secrets, value.trim());
-  void vscode.window.showInformationMessage('API key saved.');
+  onSaved?.();
+  void vscode.window.showInformationMessage('Kimi API key saved.');
 }

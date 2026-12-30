@@ -473,8 +473,9 @@ export class LocalUsageService {
         seenMessageIds.add(entry.messageId);
       }
 
-      // Discard entries older than retention period
-      if (entry.timestamp < retentionStart || (calendar && entry.timestamp > now)) continue;
+      // Discard entries older than retention period or bogus future/microsecond timestamps.
+      if (!Number.isFinite(entry.timestamp) || entry.timestamp < retentionStart
+        || entry.timestamp > (calendar ? now : now + 5 * 60_000)) continue;
 
       // Calculate cost using provider pricing
       let usageEntry = this.pricedEntries.get(entry);

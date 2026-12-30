@@ -12,7 +12,6 @@ import { ClaudeLocalParser } from '../claude/localParser';
 import { LocalUsageService, LocalFileIndex } from '../../services/localUsageService';
 
 const DEFAULT_DSH_SESSIONS_DIRS = [path.join(os.homedir(), '.dsh', 'sessions')];
-const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 const OFFICIAL_DSH_PROVIDERS = new Set(['deepseek', 'deepseek-account', 'deepseek-official']);
 const MAX_FRAME_OUTPUT_BYTES = 16 * 1024 * 1024;
 const MAX_READ_BYTES = 64 * 1024 * 1024;
@@ -39,25 +38,78 @@ export function isOfficialDeepseekDshSource(source: unknown): boolean {
   return OFFICIAL_DSH_PROVIDERS.has(raw.trim().toLowerCase());
 }
 
-/** Decode concatenated zstd frames precisely using engine.bytesWritten, preserving incomplete trailing frames. */
+/** Parse the exact byte length of a single zstd or skippable frame starting at offset, or null if incomplete/invalid. */
+function readZstdFrameLength(buf: Buffer, offset: number): number | null {
+  const rem = buf.length - offset;
+  if (rem < 4) return null;
+  const magic = buf.readUInt32LE(offset);
+  // Skippable frame: 0x184D2A50..0x184D2A5F followed by uint32 frameSize.
+  if (magic >= 0x184d2a50 && magic <= 0x184d2a5f) {
+    if (rem < 8) return null;
+    const size = buf.readUInt32LE(offset + 4);
+    const total = 8 + size;
+    return rem >= total ? total : null;
+  }
+  // Standard zstd frame magic: 0xFD2FB528 (little-endian bytes 28 b5 2f fd).
+  if (magic !== 0xfd2fb528) return null;
+  // Need at least magic (4) + frame header descriptor (1).
+  if (rem < 5) return null;
+  const fhd = buf[offset + 4];
+  const fcsFlag = (fhd >> 6) & 0x03;
+  const singleSegment = ((fhd >> 5) & 0x01) === 1;
+  const contentChecksum = ((fhd >> 2) & 0x01) === 1;
+  const dictIdFlag = fhd & 0x03;
+  const windowDescLen = singleSegment ? 0 : 1;
+  const dictIdLen = dictIdFlag === 0 ? 0 : (1 << (dictIdFlag - 1));
+  const fcsLen = fcsFlag === 0 ? (singleSegment ? 1 : 0) : (1 << fcsFlag);
+  let pos = offset + 5 + windowDescLen + dictIdLen + fcsLen;
+  if (pos > buf.length) return null;
+  // Walk zstd blocks until lastBlock flag is set.
+  for (;;) {
+    if (pos + 3 > buf.length) return null;
+    const header = buf[pos] | (buf[pos + 1] << 8) | (buf[pos + 2] << 16);
+    const lastBlock = (header & 1) === 1;
+    const blockType = (header >> 1) & 0x03;
+    const blockSize = header >> 3;
+    if (blockType === 3) return null; // reserved block type
+    pos += 3;
+    // RLE block (type 1) stores only 1 byte on disk regardless of blockSize.
+    const payloadLen = blockType === 1 ? 1 : blockSize;
+    if (pos + payloadLen > buf.length) return null;
+    pos += payloadLen;
+    if (lastBlock) break;
+  }
+  if (contentChecksum) {
+    if (pos + 4 > buf.length) return null;
+    pos += 4;
+  }
+  return pos - offset;
+}
+
+/** Decode concatenated zstd frames by exact RFC 8878 frame boundaries, never advancing past partial frames. */
 export function decodeMultiFrameZstd(buf: Buffer, decompress: ZstdDecompressInfoFn): { chunks: string[]; consumedBytes: number } {
   const chunks: string[] = [];
   let offset = 0;
   while (offset < buf.length) {
-    // Wait until a full 4-byte frame header could be present; avoid advancing past partial magic bytes.
-    if (buf.length - offset < 4) break;
+    const frameLen = readZstdFrameLength(buf, offset);
+    if (frameLen === null) {
+      // Stop cleanly at any incomplete trailing frame so the next append completes it.
+      break;
+    }
+    const magic = buf.readUInt32LE(offset);
+    if (magic >= 0x184d2a50 && magic <= 0x184d2a5f) {
+      offset += frameLen;
+      continue;
+    }
     try {
-      const res = decompress(buf.subarray(offset), { info: true, maxOutputLength: MAX_FRAME_OUTPUT_BYTES });
-      const written = res?.engine?.bytesWritten ?? 0;
-      if (!Buffer.isBuffer(res?.buffer) || !Number.isFinite(written) || written <= 0) break;
+      const frame = buf.subarray(offset, offset + frameLen);
+      const res = decompress(frame, { info: true, maxOutputLength: MAX_FRAME_OUTPUT_BYTES });
+      if (!Buffer.isBuffer(res?.buffer)) break;
       chunks.push(res.buffer.toString('utf8'));
-      offset += written;
+      offset += frameLen;
     } catch {
-      // Incomplete trailing frame: leave offset untouched so the next incremental read retries it.
-      const nextMagic = buf.indexOf(ZSTD_MAGIC, offset + 1);
-      if (nextMagic === -1) break;
-      // Only skip corrupt leading bytes when another valid frame clearly follows.
-      offset = nextMagic;
+      // Never skip past an undecodable frame silently; let next read retry or stop cleanly.
+      break;
     }
   }
   return { chunks, consumedBytes: offset };
@@ -256,7 +308,13 @@ export class DeepseekLocalParser implements ILocalUsageProvider {
     }
     if (readLength > MAX_READ_BYTES) {
       log(`DeepSeek Harness session exceeds read cap (${readLength} bytes): ${filePath}`);
-      const skipped: FileState = { ...stat, consumedBytes: stat.size, checkpoint: null, entries: canAppend ? existing!.entries : [] };
+      // Preserve existing checkpoint/entries so the next poll does not wipe cached history.
+      const skipped: FileState = {
+        ...stat,
+        consumedBytes: canAppend ? existing!.consumedBytes : stat.size,
+        checkpoint: canAppend ? existing!.checkpoint : null,
+        entries: canAppend ? existing!.entries : [],
+      };
       this.fileStates.set(filePath, skipped);
       return skipped;
     }

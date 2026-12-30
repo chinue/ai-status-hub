@@ -121,6 +121,7 @@ export class GeminiAuthProvider implements IAuthProvider {
   private readonly loginTimeoutMs: number;
   private readonly agyCli: IAgyCliRunner;
   private loginInFlight: Promise<boolean> | null = null;
+  private oauthRefreshPromise: Promise<string | undefined> | null = null;
   private agyAuthFailed = false;
 
   constructor(
@@ -489,22 +490,31 @@ export class GeminiAuthProvider implements IAuthProvider {
     this.credentialType = 'oauth';
     const needsRefresh = !token || isTokenExpired(creds.expiry_date, Date.now(), REFRESH_BUFFER_MS);
     if (needsRefresh && refreshToken) {
-      const refreshed = await this.refreshAccessToken(refreshToken);
-      if (refreshed.creds?.access_token) {
-        const merged: GeminiOAuthCreds = {
-          access_token: refreshed.creds.access_token,
-          refresh_token: refreshed.creds.refresh_token || refreshToken,
-          expiry_date: refreshed.creds.expiry_date,
-          token_type: refreshed.creds.token_type || creds.token_type || 'Bearer',
-        };
-        if (persistToSecrets) {
-          await this.saveSecretCredentials(merged);
-        }
-        this.cachedToken = merged.access_token;
-        this.cachedExpiryMs = normalizeExpiryMs(merged.expiry_date);
-        this.lastStatus = 'ok';
-        return merged.access_token;
+      if (!this.oauthRefreshPromise) {
+        this.oauthRefreshPromise = (async () => {
+          try {
+            const refreshed = await this.refreshAccessToken(refreshToken);
+            if (!refreshed.creds?.access_token) return undefined;
+            const merged: GeminiOAuthCreds = {
+              access_token: refreshed.creds.access_token,
+              refresh_token: refreshed.creds.refresh_token || refreshToken,
+              expiry_date: refreshed.creds.expiry_date,
+              token_type: refreshed.creds.token_type || creds.token_type || 'Bearer',
+            };
+            if (persistToSecrets) {
+              await this.saveSecretCredentials(merged);
+            }
+            this.cachedToken = merged.access_token;
+            this.cachedExpiryMs = normalizeExpiryMs(merged.expiry_date);
+            this.lastStatus = 'ok';
+            return merged.access_token;
+          } finally {
+            this.oauthRefreshPromise = null;
+          }
+        })();
       }
+      const nextToken = await this.oauthRefreshPromise;
+      if (nextToken) return nextToken;
     }
 
     if (!token) {

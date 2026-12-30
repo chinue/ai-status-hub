@@ -186,6 +186,7 @@ export class KimiAuthProvider implements IAuthProvider {
   private cachedAt = 0;
   private loginPromise?: Promise<boolean>;
   private webRefreshPromise?: Promise<string | undefined>;
+  private oauthRefreshPromise: Promise<string | undefined> | null = null;
 
   constructor(private fetcher: typeof fetch = fetch) {}
 
@@ -273,11 +274,24 @@ export class KimiAuthProvider implements IAuthProvider {
         return creds.accessToken;
       }
       if (!creds.refreshToken) return undefined;
-      const refreshed = await refreshAccessToken(creds, this.fetcher);
-      await this.writeOAuth(refreshed);
-      this.cachedToken = refreshed.accessToken;
-      this.cachedAt = Date.now();
-      return refreshed.accessToken;
+      if (!this.oauthRefreshPromise) {
+        const expectedRefresh = creds.refreshToken;
+        this.oauthRefreshPromise = (async () => {
+          try {
+            const refreshed = await refreshAccessToken(creds, this.fetcher);
+            // CAS guard: do not overwrite credentials if signOut or re-login ran during refresh.
+            const latest = await this.readOAuth();
+            if (!latest || latest.refreshToken !== expectedRefresh) return undefined;
+            await this.writeOAuth(refreshed);
+            this.cachedToken = refreshed.accessToken;
+            this.cachedAt = Date.now();
+            return refreshed.accessToken;
+          } finally {
+            this.oauthRefreshPromise = null;
+          }
+        })();
+      }
+      return this.oauthRefreshPromise;
     } catch {
       // Preserve saved credentials on transient network/SecretStorage failures.
       log('Kimi token resolution failed; saved credentials were preserved.');

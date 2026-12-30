@@ -26,6 +26,16 @@ function alignmentFromString(raw: string): vscode.StatusBarAlignment {
   return raw === 'left' ? vscode.StatusBarAlignment.Left : vscode.StatusBarAlignment.Right;
 }
 
+function escapeTooltipText(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/\[/g, '&#91;')
+    .replace(/\]/g, '&#93;');
+}
+
 export class StatusBarPresenter {
   private itemWeekly: vscode.StatusBarItem;
   private config = ConfigService.getInstance();
@@ -272,7 +282,8 @@ export class StatusBarPresenter {
       return md;
     }
     const commandArgs = encodeURIComponent(JSON.stringify([this.provider?.id ?? state.activeProvider]));
-    const glmError = ['glm', 'volcengine', 'kimi', 'deepseek', 'gemini'].includes(state.activeProvider) ? state.error : undefined;
+    const rawError = ['glm', 'volcengine', 'kimi', 'deepseek', 'gemini'].includes(state.activeProvider) ? state.error : undefined;
+    const glmError = rawError ? escapeTooltipText(rawError) : undefined;
 
     if (state.authStatus === 'missing' && !state.localEstimate && !state.quota) {
       md.appendMarkdown(`**${t('tooltip.title')}**\n\n${t('tooltip.notLoggedIn')}\n\n[$(key) ${t('tooltip.signInAction')}](command:aiStatusHub.signIn?${commandArgs})`);

@@ -111,8 +111,15 @@ export class ConfigService {
     await this.cfg.update('language', lang, true);
   }
 
+  private safeNumber(key: string, fallback: number, min: number, max?: number): number {
+    const raw = this.cfg.get<unknown>(key, fallback);
+    const num = typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+    const clamped = Math.max(min, num);
+    return max !== undefined ? Math.min(max, clamped) : clamped;
+  }
+
   get refreshIntervalSeconds(): number {
-    return Math.max(30, this.cfg.get<number>('refreshIntervalSeconds', 300));
+    return this.safeNumber('refreshIntervalSeconds', 300, 30);
   }
 
   refreshIntervalSecondsFor(providerId: string): number {
@@ -132,7 +139,7 @@ export class ConfigService {
   }
 
   get shortRefreshIntervalSeconds(): number {
-    return Math.max(1, Math.min(60, this.cfg.get<number>('shortRefreshIntervalSeconds', 5)));
+    return this.safeNumber('shortRefreshIntervalSeconds', 5, 1, 60);
   }
 
   get codexThirdPartyModels(): Set<string> {
@@ -151,15 +158,15 @@ export class ConfigService {
   }
 
   get dataRetentionDays(): number {
-    return Math.max(30, Math.min(3650, this.cfg.get<number>('dataRetentionDays', 365)));
+    return this.safeNumber('dataRetentionDays', 365, 30, 3650);
   }
 
   get updateAnimationDurationMs(): number {
-    return Math.max(500, Math.min(10_000, this.cfg.get<number>('updateAnimationDurationMs', 5_000)));
+    return this.safeNumber('updateAnimationDurationMs', 5_000, 500, 10_000);
   }
 
   get updateAnimationIntervalMs(): number {
-    return Math.max(100, Math.min(2_000, this.cfg.get<number>('updateAnimationIntervalMs', 300)));
+    return this.safeNumber('updateAnimationIntervalMs', 300, 100, 2_000);
   }
 
   get defaultModelName(): string {
@@ -229,19 +236,19 @@ export class ConfigService {
   }
 
   get memoryDetailMaxRows(): number {
-    return Math.max(1, Math.min(1000, this.cfg.get<number>('dashboard.memoryDetailMaxRows', 500)));
+    return this.safeNumber('dashboard.memoryDetailMaxRows', 500, 1, 1000);
   }
 
   get memoryDetailDisplayMaxRows(): number {
-    return Math.max(1, Math.min(200, this.cfg.get<number>('dashboard.memoryDetailDisplayMaxRows', 40)));
+    return this.safeNumber('dashboard.memoryDetailDisplayMaxRows', 40, 1, 200);
   }
 
   get memoryDetailCellMaxChars(): number {
-    return Math.max(8, Math.min(256, this.cfg.get<number>('dashboard.memoryDetailCellMaxChars', 64)));
+    return this.safeNumber('dashboard.memoryDetailCellMaxChars', 64, 8, 256);
   }
 
   get apiHistoryMaxEntries(): number {
-    return Math.max(1, Math.min(100000, this.cfg.get<number>('apiHistoryMaxEntries', 10000)));
+    return this.safeNumber('apiHistoryMaxEntries', 10000, 1, 100000);
   }
 
   get apiHistoryPersistOnExit(): boolean {

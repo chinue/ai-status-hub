@@ -1,5 +1,26 @@
 # ChangeLog
 
+## [0.7.28] - 2026-12-30
+
+### Fixed
+
+- **全面修复 Kimi 审计确认的高危与中危问题**：
+  - **`DeepseekLocalParser` 精确 RFC 8878 帧边界解析**（`src/providers/deepseek/localParser.ts`）：新增 `readZstdFrameLength()` 逐帧解析标准 zstd 与可跳过帧边界，不依赖各 Node 版本 `engine.bytesWritten` 尾字节差异，且不向后跳过残帧；超出 `MAX_READ_BYTES` 时保留已有 `checkpoint` 与缓存 `entries`。
+  - **`Scheduler` 超时防永久挂死与过期锚点推进**（`src/services/scheduler.ts`）：超时后递增 `generation` 丢弃迟到结果并立即释放 `tickInFlight`（不再无界 `await operation`）；`tickInFlight` 提前返回时兜底重排 timer；暂停期间不推进 `lastLongTick` 并在恢复时立即刷新；`stateWindowAnchors` 与 `processQuotaData` 滚动推进已过期的正数重置时间。
+  - **凭据隔离与命令队列解阻塞**（`src/extension.ts`）：`signOut` 通用分支不再误删 Kimi 独占的 `SecretStorage` 键位（Codex/Claude 改为提示由官方 CLI 管理）；`setApiKey` 明确标注 Kimi、保存后失效缓存并移出全局串行 `enqueue`。
+  - **Tooltip 安全转义**（`src/presenters/statusBar.ts`）：新增 `escapeTooltipText()` 对 `state.error` 进行 HTML 与 Markdown 方括号转义，防止 Trusted Tooltip 命令注入。
+  - **热力图、配置、本地解析与 Dashboard 修复**（`src/services/historyService.ts`、`src/config.ts`、`src/services/localUsageService.ts`、`src/providers/claude/localParser.ts`、`src/presenters/dashboard.ts`、`src/store.ts`、`src/services/cacheService.ts`、`src/providers/kimi/auth.ts`、`src/providers/gemini/auth.ts`）：
+    - 热力图 `7D` / `30D` 周期统计放宽至 365 天预过滤（不再被 90 天截断），按本地日历递减修复跨 DST 丢天，无数据时清空旧柱状图；
+    - `ConfigService` 新增 `safeNumber()` 防止非法配置产生 `NaN` 引发 1ms 死循环；
+    - `LocalUsageService` 过滤非日历供应商的未来/微秒时间戳（`> now + 5min`）；
+    - `ClaudeLocalParser` 将 `seenRequestIds` 占坑移至时间戳校验之后并清洗 token 字符串；
+    - `DashboardPanel` 切回可见时全供应商补发数据、`toggleMode` 同步回发 `setDisplayMode`；
+    - `CacheService` 改用临时文件 + `rename` 原子写入；`Store` 的 `API_HISTORY` 按 `slice(-maxEntries)` 收缩；`KimiAuthProvider` 与 `GeminiAuthProvider` 增加 OAuth 并发刷新去重（Kimi 含写回前 CAS）。
+
+### 验证
+
+- 类型检查、666 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.27] - 2026-12-30
 
 ### Fixed

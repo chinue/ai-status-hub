@@ -247,19 +247,20 @@ describe('Scheduler', () => {
     expect(clock.countTimers()).to.equal(0);
   });
 
-  it('does not overlap timed-out work and clears the watchdog after completion', async () => {
+  it('recovers after a timed-out tick, discards late results via generation, and clears its watchdog', async () => {
     let complete!: () => void;
     const work = sinon.stub(scheduler as any, 'doLongTick');
     work.onFirstCall().returns(new Promise<void>(resolve => { complete = resolve; }));
     work.resolves();
     scheduler.start();
     await clock.tickAsync(60_001);
+    const firstGen = work.firstCall.args[0];
     scheduler.force();
     await clock.tickAsync(100);
-    expect(work.callCount).to.equal(1);
+    expect(work.callCount).to.equal(2);
+    expect(work.secondCall.args[0]).to.be.greaterThan(firstGen);
     complete();
     await clock.tickAsync(100);
-    expect(work.callCount).to.equal(2);
     scheduler.stop();
     expect(clock.countTimers()).to.equal(0);
   });

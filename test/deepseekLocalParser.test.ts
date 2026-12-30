@@ -134,6 +134,16 @@ describe('DeepseekLocalParser (DeepSeek Harness)', () => {
       const second = await parser.scanSessions({ dataRetentionDays: 365 });
       expect(second.map(e => e.messageId)).to.deep.equal(['dsh:a1', 'dsh:a2', 'claude-1']);
 
+      // Partial trailing frame (>= 4 bytes) must preserve preceding frames and retry once completed
+      const f3 = zstdCompress(msg('a3', 4, 'deepseek-account', 400));
+      const splitAt = Math.min(f3.length - 1, Math.max(6, Math.floor(f3.length / 2)));
+      await fs.appendFile(file1, f3.subarray(0, splitAt));
+      const mid = await parser.scanSessions({ dataRetentionDays: 365 });
+      expect(mid.map(e => e.messageId)).to.deep.equal(['dsh:a1', 'dsh:a2', 'claude-1']);
+      await fs.appendFile(file1, f3.subarray(splitAt));
+      const done = await parser.scanSessions({ dataRetentionDays: 365 });
+      expect(done.map(e => e.messageId)).to.deep.equal(['dsh:a1', 'dsh:a2', 'dsh:a3', 'claude-1']);
+
       // Truncate & rewrite file1 with new content: must reset instead of keeping stale entries
       await fs.writeFile(file1, zstdCompress(msg('fresh', 1, 'deepseek-account', 50)));
       const third = await parser.scanSessions({ dataRetentionDays: 365 });

@@ -153,12 +153,9 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, isLoading: false };
 
     case 'API_HISTORY': {
-      const maxEntries = action.payload.maxEntries;
+      const maxEntries = Math.max(1, action.payload.maxEntries);
       const next = [...state.estHistory, action.payload.entry];
-      if (next.length > maxEntries) {
-        next.shift();
-      }
-      return { ...state, estHistory: next };
+      return { ...state, estHistory: next.length > maxEntries ? next.slice(next.length - maxEntries) : next };
     }
 
     case 'API_HISTORY_LOAD':

@@ -312,6 +312,15 @@ describe('HistoryService', () => {
         { x: start + 3000, y: 5.25 },
       ]);
     });
+
+    it('includes records older than 90 days in heatmap 7D and 30D cycle trends', () => {
+      const ts150dAgo = Date.now() - 150 * 86400_000;
+      const hm = svc.buildHeatmapData([{ ...makeEntry(ts150dAgo), cost: 7 }]);
+      const sum7d = hm.cycles7dByModel.reduce((s, r) => s + r.costTotal, 0);
+      const sum30d = hm.cycles30dByModel.reduce((s, r) => s + r.costTotal, 0);
+      expect(sum7d).to.be.closeTo(7, 1e-6);
+      expect(sum30d).to.be.closeTo(7, 1e-6);
+    });
   });
 
   describe('buildCostCurve with weekly early resets', () => {

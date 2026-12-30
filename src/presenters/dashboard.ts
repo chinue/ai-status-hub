@@ -88,7 +88,7 @@ export class DashboardPanel {
     this.bindStore(store, webAuth);
 
     this.panel.onDidChangeViewState(({ webviewPanel }) => {
-      if (webviewPanel.visible && this.store.getState().activeProvider === 'codex') this.sendUpdate(this.store.getState());
+      if (webviewPanel.visible) this.sendUpdate(this.store.getState());
     }, undefined, this.disposables);
     this.panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
   }
@@ -167,6 +167,7 @@ export class DashboardPanel {
       case 'toggleMode': {
         const next = ConfigService.getInstance().displayMode === 'percent' ? 'absolute' : 'percent';
         void ConfigService.getInstance().setDisplayMode(next);
+        void this.panel.webview.postMessage({ type: 'setDisplayMode', mode: next });
         break;
       }
       case 'toggleLanguage': {
@@ -2350,6 +2351,9 @@ export class DashboardPanel {
             });
           }
         }
+      } else {
+        if (hourlyChartTokens) { hourlyChartTokens.data.labels = []; hourlyChartTokens.data.datasets = []; hourlyChartTokens.update('none'); }
+        if (hourlyChartCost) { hourlyChartCost.data.labels = []; hourlyChartCost.data.datasets = []; hourlyChartCost.update('none'); }
       }
     }
 

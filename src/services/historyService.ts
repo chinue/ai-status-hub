@@ -226,7 +226,10 @@ export class HistoryService {
     const nowMs = Date.now();
     const days = 90;
     const cutoff = nowMs - days * 24 * 3600 * 1000;
-    const relevant = visibleEntries(entries).filter(e => e.timestamp >= cutoff);
+    const allVisible = visibleEntries(entries);
+    const relevant = allVisible.filter(e => e.timestamp >= cutoff);
+    const cycleCutoff = nowMs - 365 * 24 * 3600 * 1000;
+    const cycleEntries = allVisible.filter(e => e.timestamp >= cycleCutoff);
 
     const fallbackModel = opts?.defaultModelName || 'unknown';
     const daily = this.aggregateByDay(relevant, days, opts?.calendarDays);
@@ -239,9 +242,9 @@ export class HistoryService {
       daily,
       dailyByModel,
       cycles5hByModel: this.aggregateCyclesByModel(relevant, (opts?.calendarDays ? 24 : 5) * 3600 * 1000, 30, nowMs, start5h, opts?.calendarDays ? 'day' : '5h', fallbackModel, opts?.calendarDays),
-      cycles7dByModel: this.aggregateCyclesByModel(relevant, 7 * 24 * 3600 * 1000, 30, nowMs, start7d, 'day', fallbackModel, opts?.calendarDays),
+      cycles7dByModel: this.aggregateCyclesByModel(cycleEntries, 7 * 24 * 3600 * 1000, 30, nowMs, start7d, 'day', fallbackModel, opts?.calendarDays),
       cycles30dByModel: this.aggregateCyclesByModel(
-        relevant,
+        cycleEntries,
         30 * 24 * 3600 * 1000,
         12,
         nowMs,
@@ -268,7 +271,8 @@ export class HistoryService {
     const result: DailyUsage[] = [];
     const now = Date.now();
     for (let i = days - 1; i >= 0; i--) {
-      const key = (calendarDays ? formatDeepseekDay(now - i * 86400000) : toDayKey(now - i * 86400000));
+      const ts = calendarDays ? now - i * 86400000 : (() => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); return d.getTime(); })();
+      const key = calendarDays ? formatDeepseekDay(ts) : toDayKey(ts);
       result.push(byDate.get(key) ?? { date: key, cost: 0, sessionCount: 0, tokensTotal: 0 });
     }
     return result;
@@ -301,7 +305,8 @@ export class HistoryService {
     const result: DailyModelBreakdown[] = [];
     const now = Date.now();
     for (let i = days - 1; i >= 0; i--) {
-      const key = (calendarDays ? formatDeepseekDay(now - i * 86400000) : toDayKey(now - i * 86400000));
+      const ts = calendarDays ? now - i * 86400000 : (() => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); return d.getTime(); })();
+      const key = calendarDays ? formatDeepseekDay(ts) : toDayKey(ts);
       result.push(
         orderDailyModelBreakdown(byDate.get(key) ?? {
           date: key,

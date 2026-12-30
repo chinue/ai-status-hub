@@ -93,13 +93,25 @@ export class Scheduler {
         window7dStartMs: w.weekStart, window7dResetAtMs: w.weekEnd, updatedAt: now, source: 'fallback' };
     }
     if (state.windowAnchors?.providerId === providerId) {
+      const saved = state.windowAnchors;
+      const win5hReset = state.quota?.has5hLimit === false
+        ? now
+        : (saved.window5hResetAtMs > 0 ? resolveResetTime(saved.window5hResetAtMs, WINDOW_5H_MS, now).resetAt : now);
+      const win7dReset = state.quota?.has7dLimit === false
+        ? now
+        : (saved.window7dResetAtMs > 0 ? resolveResetTime(saved.window7dResetAtMs, WINDOW_7D_MS, now).resetAt : now);
+      const win5hStart = state.quota?.has5hLimit === false || providerId === 'glm'
+        ? now - WINDOW_5H_MS
+        : (win5hReset !== saved.window5hResetAtMs ? win5hReset - WINDOW_5H_MS : saved.window5hStartMs);
+      const win7dStart = state.quota?.has7dLimit === false
+        ? now - WINDOW_7D_MS
+        : (win7dReset !== saved.window7dResetAtMs ? win7dReset - WINDOW_7D_MS : saved.window7dStartMs);
       return {
-        ...state.windowAnchors,
-        ...(providerId === 'glm' ? { window5hStartMs: now - WINDOW_5H_MS } : {}),
-        ...(state.quota?.has5hLimit === false
-          ? { window5hStartMs: now - WINDOW_5H_MS, window5hResetAtMs: now } : {}),
-        ...(state.quota?.has7dLimit === false
-          ? { window7dStartMs: now - WINDOW_7D_MS, window7dResetAtMs: now } : {}),
+        ...saved,
+        window5hStartMs: win5hStart,
+        window5hResetAtMs: win5hReset,
+        window7dStartMs: win7dStart,
+        window7dResetAtMs: win7dReset,
       };
     }
     if (state.quota) {
@@ -181,21 +193,28 @@ export class Scheduler {
   }
 
   private async tick(): Promise<void> {
-    if (!this.running || this.tickInFlight) return;
+    if (!this.running) return;
+    if (this.tickInFlight) {
+      this.schedule(Date.now() + 1000);
+      return;
+    }
     this.timer = null;
     this.tickInFlight = true;
     const now = Date.now();
     const generation = this.generation;
     const forced = this.refreshPending;
     this.refreshPending = false;
-    const isLong = forced || now - this.lastLongTick >= this.longMs;
+    const paused = this.store.getState().ui.isPaused;
+    const isLong = !paused && (forced || now - this.lastLongTick >= this.longMs);
     let operation: Promise<void> | undefined;
     let timedOut = false;
 
     try {
       // Invalidate after the previous request settles so its cache cannot mask a forced refresh.
-      if (forced) this.apiService.invalidateCache?.();
-      if (isLong) {
+      if (forced && !paused) this.apiService.invalidateCache?.();
+      if (paused) {
+        // Keep lastLongTick unchanged while paused so resuming refreshes promptly.
+      } else if (isLong) {
         // Count attempts too: failures must not create zero-delay retry loops.
         this.lastLongTick = now;
         operation = this.doLongTick(generation);
@@ -217,10 +236,11 @@ export class Scheduler {
       if (generation === this.generation && this.store.getState().isLoading) {
         this.store.dispatch({ type: 'LOADING_END' });
       }
-      // A timeout does not cancel work. Keep ownership until it settles to prevent
-      // a late response from racing a newer tick and overwriting its state/cache.
+      // On timeout, advance generation so any late result is discarded, and release the lock
+      // instead of awaiting a potentially hung operation forever.
       if (timedOut && operation) {
-        await operation.catch(lateError => { log(`Scheduler late tick error: ${lateError}`); });
+        this.generation++;
+        operation.catch(lateError => { log(`Scheduler late tick error: ${lateError}`); });
       }
     } finally {
       if (this.tickTimeout) { clearTimeout(this.tickTimeout); this.tickTimeout = null; }
@@ -589,13 +609,9 @@ export class Scheduler {
       };
     }
     const windowResetAt = quotaData.has5hLimit === false || (providerId === 'gemini' && quotaData.windowResetAt <= 0)
-      ? now : quotaData.windowResetAt > 0
-        ? quotaData.windowResetAt
-        : resolveResetTime(quotaData.windowResetAt, WINDOW_5H_MS, now).resetAt;
+      ? now : resolveResetTime(quotaData.windowResetAt, WINDOW_5H_MS, now).resetAt;
     const weeklyResetAt = quotaData.has7dLimit === false || (providerId === 'gemini' && quotaData.weeklyResetAt <= 0)
-      ? now : quotaData.weeklyResetAt > 0
-        ? quotaData.weeklyResetAt
-        : resolveResetTime(quotaData.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
+      ? now : resolveResetTime(quotaData.weeklyResetAt, WINDOW_7D_MS, now).resetAt;
     const anchors = anchorOverride ?? this.anchorsFromResets(
       providerId,
       windowResetAt,

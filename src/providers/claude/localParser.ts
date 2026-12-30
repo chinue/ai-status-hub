@@ -191,6 +191,9 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
         && (usage.claude_cache_creation_5_m_tokens !== undefined
           || usage.claude_cache_creation_1_h_tokens !== undefined)) return null;
 
+      const timestamp = new Date(json.timestamp).getTime();
+      if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
+
       // Deduplicate by requestId or message.id (same request may have multiple content blocks)
       const dedupeKey = json.requestId || json.message.id || null;
       if (dedupeKey) {
@@ -198,15 +201,17 @@ export class ClaudeLocalParser implements ILocalUsageProvider {
         seenRequestIds.add(dedupeKey);
       }
 
-      const timestamp = new Date(json.timestamp).getTime();
-      if (isNaN(timestamp)) return null;
+      const toCount = (v: unknown): number => {
+        const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() ? Number(v.trim()) : 0);
+        return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+      };
 
       return {
         timestamp,
-        inputOther: usage.input_tokens || 0,
-        output: usage.output_tokens || 0,
-        inputCacheRead: usage.cache_read_input_tokens || 0,
-        inputCacheCreation: usage.cache_creation_input_tokens || 0,
+        inputOther: toCount(usage.input_tokens),
+        output: toCount(usage.output_tokens),
+        inputCacheRead: toCount(usage.cache_read_input_tokens),
+        inputCacheCreation: toCount(usage.cache_creation_input_tokens),
         cost: 0, // cost is calculated later by LocalUsageService using provider pricing
         messageId: json.requestId || json.message.id || null,
         model: isAutoDL ? AUTODL_MODEL : model ?? undefined,

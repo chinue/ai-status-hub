@@ -181,4 +181,14 @@ describe('StatusBarPresenter', () => {
       expect(item.tooltip.value).to.include('7d');
     } finally { create.restore(); }
   });
+
+  it('escapes untrusted HTML and markdown links inside provider errors in tooltip', async () => {
+    store.dispatch({ type: 'SET_PROVIDER', payload: 'kimi' });
+    store.dispatch({ type: 'API_ERROR', payload: { error: 'boom </span><a href="command:evil">x</a> [click](command:evil)', authFailed: false, networkError: true } });
+    await Promise.resolve();
+    const tooltip = (presenter as any).itemWeekly.tooltip.value as string;
+    expect(tooltip).not.to.include('<a href="command:evil">');
+    expect(tooltip).not.to.include('[click](command:evil)');
+    expect(tooltip).to.include('&lt;a href=&quot;command:evil&quot;&gt;');
+  });
 });
