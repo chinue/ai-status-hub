@@ -13,7 +13,7 @@ import { DeepseekWebApi } from '../providers/deepseek/webApi';
 import { AutoDLWebApi } from '../providers/autodl/webApi';
 import { ConfigService } from '../config';
 import { makeT } from '../i18n';
-import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling, collectWeeklyResetTimestamps, formatWindowCostWithBudget } from '../calc';
+import { formatDeepseekWebsiteTotal, buildCostCurveGridLines, buildDeepseekPricingBands, deepseekCalendarDate, formatDeepseekCurveTime, deepseekCalendarWindows, formatDeepseekDay, formatCostCurveTitle, calculateHeatmapLayout, formatProviderLogo, formatAccountBalance, formatKimiMonthlyBreakdown, formatDeepseekBilling, buildDeepseekBalanceBilling, collectWeeklyResetTimestamps, formatWindowCostWithBudget, usesKimiMonthlyCurve, resolveKimiMonthlyRange } from '../calc';
 import { formatPercent, fmtCurrency, fmtNumber, resolveWeeklyPct, resolveWindowPct, resolveFableWeeklyPct, resolveLocalWindowStart, resolveThirdPartyPct, fmtResetTime, fmtReportedResetTime, resolveResetTime, estimateStateMemory, formatMemorySize, hasQuotaData } from '../calc';
 import { formatAutoDLBilling, usesDailyCostWindows } from '../calc';
 import { HistoryService } from '../services/historyService';
@@ -25,6 +25,31 @@ import { listProviders, getProviderInfo, getProvider } from '../providers/regist
 
 const WINDOW_5H_MS = 5 * 3600 * 1000;
 const WINDOW_7D_MS = 7 * 24 * 3600 * 1000;
+
+function buildDashboardCurveOptions(
+  historyService: HistoryService,
+  state: AppState,
+  entries: UsageEntry[],
+  window5hStart: number,
+  window7dStart: number,
+  dailyCosts: boolean,
+  now: number,
+): CostCurveOptions {
+  const isKimiMonthly = usesKimiMonthlyCurve(state);
+  const monthlyRange = isKimiMonthly ? resolveKimiMonthlyRange(state, now) : undefined;
+  const curveWindow7dStart = monthlyRange
+    ? monthlyRange.startMs
+    : (!dailyCosts && state.quota?.has7dLimit !== false && state.windowAnchors?.providerId === state.activeProvider && state.windowAnchors.window7dResetAtMs > now
+      ? Math.round(state.windowAnchors.window7dResetAtMs - WINDOW_7D_MS)
+      : window7dStart);
+  return historyService.buildCostCurveOptions(entries, {
+    window5hStartMs: window5hStart,
+    window7dStartMs: curveWindow7dStart,
+    calendarDays: dailyCosts,
+    monthlyMode: isKimiMonthly,
+    monthlyEndMs: monthlyRange?.endMs,
+  });
+}
 
 export class DashboardPanel {
   private static instance: DashboardPanel | undefined;
@@ -277,14 +302,7 @@ export class DashboardPanel {
           calendarDays: dailyCosts,
           defaultModelName: config.defaultModelName,
         });
-        const curveWindow7dStart = !dailyCosts && state.quota?.has7dLimit !== false && state.windowAnchors?.providerId === state.activeProvider && state.windowAnchors.window7dResetAtMs > now
-          ? Math.round(state.windowAnchors.window7dResetAtMs - WINDOW_7D_MS)
-          : window7dStart;
-        costCurveOptions = this.historyService.buildCostCurveOptions(entries, {
-          window5hStartMs: window5hStart,
-          window7dStartMs: curveWindow7dStart,
-          calendarDays: dailyCosts,
-        });
+        costCurveOptions = buildDashboardCurveOptions(this.historyService, state, entries, window5hStart, window7dStart, dailyCosts, now);
       }
       if (!costCurveOptions && dailyCosts) {
         const { window5hStart, window7dStart } = this.resolveDashboardWindowStarts(state, now);
@@ -519,15 +537,7 @@ export class DashboardPanel {
     if (entries.length === 0 && !dailyCosts) return;
     try {
       const { window5hStart, window7dStart } = this.resolveDashboardWindowStarts(state);
-      const now = Date.now();
-      const curveWindow7dStart = !dailyCosts && state.quota?.has7dLimit !== false && state.windowAnchors?.providerId === state.activeProvider && state.windowAnchors.window7dResetAtMs > now
-        ? Math.round(state.windowAnchors.window7dResetAtMs - WINDOW_7D_MS)
-        : window7dStart;
-      const opts = this.historyService.buildCostCurveOptions(entries, {
-        window5hStartMs: window5hStart,
-        window7dStartMs: curveWindow7dStart,
-        calendarDays: dailyCosts,
-      });
+      const opts = buildDashboardCurveOptions(this.historyService, state, entries, window5hStart, window7dStart, dailyCosts, Date.now());
       this.panel.webview.postMessage({ type: 'costCurveOptions', data: opts });
     } catch (err) {
       console.error('costCurveOptions error', err);
@@ -538,16 +548,18 @@ export class DashboardPanel {
     const state = this.store.getState();
     const dailyCosts = usesDailyCostWindows(state.activeProvider);
     try {
-      const resetTimestamps = !dailyCosts && window === '7d' && state.quota?.has7dLimit !== false
+      const isKimiMonthly = window === '7d' && usesKimiMonthlyCurve(state);
+      const resetTimestamps = !dailyCosts && !isKimiMonthly && window === '7d' && state.quota?.has7dLimit !== false
         ? collectWeeklyResetTimestamps(state, startMs, endMs)
         : [];
       const points = this.historyService.buildCostCurve(state.usageEntries ?? [], window, startMs, endMs, 2000, resetTimestamps);
       const pricingBands = dailyCosts
         ? buildDeepseekPricingBands(window, startMs, endMs, ConfigService.getInstance().deepseekOffPeakDates) : undefined;
-      const hasWindowLimit = window === '7d' ? state.quota?.has7dLimit !== false : state.quota?.has5hLimit !== false;
+      const hasWindowLimit = isKimiMonthly
+        || (window === '7d' ? state.quota?.has7dLimit !== false : state.quota?.has5hLimit !== false);
       const officialUsagePoints = !dailyCosts && hasQuotaData(state) && hasWindowLimit
         ? this.historyService.buildOfficialUsageCurve(
-            state.estHistory ?? [], window, startMs, endMs, state.activeProvider !== 'glm',
+            state.estHistory ?? [], window, startMs, endMs, state.activeProvider !== 'glm', isKimiMonthly,
           )
         : undefined;
       let titleOfficialPct: number | undefined;
@@ -561,11 +573,13 @@ export class DashboardPanel {
         } else {
           const now = Date.now();
           if (startMs <= now && now <= endMs && latestReset === undefined) {
-            titleOfficialPct = window === '7d' ? resolveWeeklyPct(state) : resolveWindowPct(state);
+            titleOfficialPct = isKimiMonthly
+              ? (state.quota?.monthlyUsedPct ?? state.quota?.monthlyCodeUsedPct)
+              : (window === '7d' ? resolveWeeklyPct(state) : resolveWindowPct(state));
           }
         }
       }
-      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands, officialUsagePoints, titleOfficialPct });
+      this.panel.webview.postMessage({ type: 'costCurve', window, startMs, endMs, points, pricingBands, officialUsagePoints, titleOfficialPct, ...(window === '7d' ? { isMonthly7d: isKimiMonthly } : {}) });
       if (dailyCosts) void this.sendOfficialCostCurve(window, startMs, endMs);
     } catch (err) {
       console.error('costCurve error', err);
@@ -2345,11 +2359,14 @@ export class DashboardPanel {
     const costCurveTitle = ${formatCostCurveTitle.toString()};
     const formatDeepseekDay = ${formatDeepseekDay.toString()};
     const costCurveRanges = {};
+    let isMonthly7d = false;
     function updateCostCurveTitle(windowKey, points, titleOfficialPct) {
       const title = document.getElementById('costcurve-title-' + windowKey);
       const pct = typeof titleOfficialPct === 'number' && isFinite(titleOfficialPct) ? titleOfficialPct : undefined;
-      const text = costCurveTitle(${dailyCosts} ? '' : (windowKey === '5h'
-        ? '${i18n('dashboard.costCurve5h')}' : '${i18n('dashboard.costCurve7d')}'), points || [], CURRENCY_SYMBOL, ${dailyCosts}, pct) || '—';
+      const label = windowKey === '5h'
+        ? '${i18n('dashboard.costCurve5h')}'
+        : (isMonthly7d ? '${i18n('dashboard.costCurve1m')}' : '${i18n('dashboard.costCurve7d')}');
+      const text = costCurveTitle(${dailyCosts} ? '' : label, points || [], CURRENCY_SYMBOL, ${dailyCosts}, pct) || '—';
       if (title && title.textContent !== text) title.textContent = text;
     }
     let costCurveOptions = null;
@@ -2374,6 +2391,7 @@ export class DashboardPanel {
       }
       const opts5h = costCurveOptions.options5h || [];
       const opts7d = costCurveOptions.options7d || [];
+      isMonthly7d = !!costCurveOptions.isMonthly7d;
       if ((!selected5h || selected5h === latest5h || !opts5h.some(o => String(o.startMs) === selected5h)) && opts5h.length) {
         selected5h = String(opts5h[0].startMs);
         selected5hDate = null;
@@ -2431,6 +2449,10 @@ export class DashboardPanel {
       const s7 = document.getElementById('costcurve-sel-7d');
       if (s7) {
         s7.innerHTML = opts7d.map(o => '<option value="' + o.startMs + '"' + (String(o.startMs) === String(selected7d) ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('');
+      }
+      const t7 = document.getElementById('costcurve-title-7d');
+      if (!${dailyCosts} && t7 && (t7.textContent === '${i18n('dashboard.costCurve7d')}' || t7.textContent === '${i18n('dashboard.costCurve1m')}')) {
+        t7.textContent = isMonthly7d ? '${i18n('dashboard.costCurve1m')}' : '${i18n('dashboard.costCurve7d')}';
       }
       const s5d = document.getElementById('costcurve-sel-5h-date');
       if (s5d) {
@@ -2561,7 +2583,7 @@ export class DashboardPanel {
       const xMin = points && points.length ? Number(points[0].tMs) : undefined;
       const xMax = points && points.length ? Number(points[points.length - 1].tMs) : undefined;
       const rawSeries = points.map(p => ({ x: Number(p.tMs), y: p.cumulativeRmb == null ? null : Number(p.cumulativeRmb) }));
-      const maxGapMs = windowKey === '5h' ? 90 * 1000 : 20 * 60 * 1000;
+      const maxGapMs = windowKey === '5h' ? 90 * 1000 : (isMonthly7d ? 60 * 60 * 1000 : 20 * 60 * 1000);
       const hasResetDrop = rawSeries.some((p, i) => i > 0 && p.x === rawSeries[i - 1].x && p.y === 0);
       const series = densifyCostCurveSeries(rawSeries, maxGapMs);
 
@@ -2702,9 +2724,12 @@ export class DashboardPanel {
               ticks: { color: '#3794ff', font: { size: 8 }, maxRotation: 0, autoSkip: true,
                 maxTicksLimit: ${dailyCosts} && windowKey === '5h' ? 13 : 8,
                 callback: function(v) {
-                  return ${dailyCosts}
-                    ? formatDeepseekCurveTime(Number(v), windowKey === '7d', this.max, true)
-                    : fmtTick(Number(v), this.max);
+                  if (${dailyCosts}) return formatDeepseekCurveTime(Number(v), windowKey === '7d', this.max, true);
+                  if (isMonthly7d && windowKey === '7d') {
+                    const d = new Date(Number(v));
+                    return (d.getMonth() + 1) + '.' + d.getDate();
+                  }
+                  return fmtTick(Number(v), this.max);
                 },
               },
               grid: { display: false },
@@ -2850,6 +2875,7 @@ export class DashboardPanel {
           } else if (msg.window === '7d') {
             if (String(msg.startMs) !== String(selected7d || '')) return;
           }
+          if (msg.window === '7d' && typeof msg.isMonthly7d === 'boolean') isMonthly7d = msg.isMonthly7d;
           cancelCostCurvePending(msg.window);
           renderCostCurveChart(msg.window, msg.points, msg.pricingBands, msg.officialUsagePoints, msg.titleOfficialPct);
         }

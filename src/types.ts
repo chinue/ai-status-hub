@@ -123,6 +123,7 @@ export interface EstHistoryEntry {
   source: 'api' | 'short';
   apiWeeklyPct: number | null;
   apiWindowPct: number | null;
+  apiMonthlyPct?: number | null;
   estimatedWeeklyPct: number;
   estimatedWindowPct: number;
   localCost7d: number;
@@ -408,6 +409,7 @@ export interface CostCurveOptions {
   options7d: CostCurveOptionItem[];
   current5hStartMs: number;
   current7dStartMs: number;
+  isMonthly7d?: boolean;
 }
 
 export interface CostCurveOptionItem {

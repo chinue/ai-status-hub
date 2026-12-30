@@ -730,6 +730,9 @@ export class Scheduler {
           source: 'api',
           apiWeeklyPct: quotaData.weeklyUsedPct,
           apiWindowPct: quotaData.windowUsedPct,
+          ...(quotaData.monthlyUsedPct != null || quotaData.monthlyCodeUsedPct != null
+            ? { apiMonthlyPct: quotaData.monthlyUsedPct ?? quotaData.monthlyCodeUsedPct }
+            : {}),
           estimatedWeeklyPct: weeklyPct,
           estimatedWindowPct: windowPct,
           localCost7d: localUsage.cost7d,

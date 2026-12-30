@@ -96,4 +96,24 @@ describe('ApiHistoryService', () => {
       await fs.rm(dir, { recursive: true, force: true });
     }
   });
+
+  it('preserves optional apiMonthlyPct across disk round-trip and merges with legacy entries', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ash-api-hist-monthly-'));
+    const file = path.join(dir, 'history.jsonl');
+    try {
+      const store = new Store();
+      const svc = new ApiHistoryService(file);
+      svc.setStore(store);
+
+      store.dispatch({ type: 'API_HISTORY', payload: { maxEntries: 100, entry: makeEntry(1000, 0) } });
+      store.dispatch({ type: 'API_HISTORY', payload: { maxEntries: 100, entry: { ...makeEntry(2000, 0), apiMonthlyPct: 3.45 } } });
+      await svc.persistIfEnabled();
+
+      const loaded = await svc.readFromDisk();
+      expect(loaded[0].apiMonthlyPct).to.equal(undefined);
+      expect(loaded[1].apiMonthlyPct).to.equal(3.45);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
 });

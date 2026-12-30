@@ -828,6 +828,38 @@ export function resolveLocalWindowStart(resetAtMs: number | undefined, windowMs:
   return start >= nowMs ? nowMs - windowMs : start;
 }
 
+/** True when Kimi has no weekly limit and reports monthly usage, so the 7D curve shows 1M instead. */
+export function usesKimiMonthlyCurve(state: AppState): boolean {
+  return state.activeProvider === 'kimi'
+    && state.quota?.has7dLimit === false
+    && (state.quota.monthlyUsedPct != null || state.quota.monthlyCodeUsedPct != null);
+}
+
+function subtractOneMonth(ms: number): number {
+  const d = new Date(ms);
+  const day = d.getDate();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, maxDay));
+  return d.getTime();
+}
+
+/** Resolve the current Kimi monthly curve range [startMs, endMs], supporting 28/29/30/31-day cycles. */
+export function resolveKimiMonthlyRange(state: AppState, now = Date.now()): { startMs: number; endMs: number } {
+  for (const resetAt of [state.quota?.monthlyResetAt, state.quota?.monthlyCodeResetAt]) {
+    if (typeof resetAt !== 'number' || !Number.isFinite(resetAt) || resetAt <= now) continue;
+    const startMs = subtractOneMonth(Math.round(resetAt));
+    if (startMs <= now) {
+      return { startMs, endMs: Math.round(resetAt) };
+    }
+  }
+  const d = new Date(now);
+  const start = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0).getTime();
+  const end = new Date(d.getFullYear(), d.getMonth() + 1, 1, 0, 0, 0, 0).getTime();
+  return { startMs: start, endMs: end };
+}
+
 /** Return true if any active quota window reset timestamp in a cached snapshot has already elapsed. */
 export function hasExpiredQuotaReset(quota: QuotaData | null | undefined, now = Date.now()): boolean {
   if (!quota) return false;

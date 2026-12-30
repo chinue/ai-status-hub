@@ -366,12 +366,13 @@ export class HistoryService {
 
   buildCostCurveOptions(
     entries: UsageEntry[],
-    windowStarts?: { window5hStartMs?: number; window7dStartMs?: number; calendarDays?: boolean },
+    windowStarts?: { window5hStartMs?: number; window7dStartMs?: number; calendarDays?: boolean; monthlyMode?: boolean; monthlyEndMs?: number },
   ): CostCurveOptions {
     const nowMs = Date.now();
     const calendar = windowStarts?.calendarDays ? deepseekCalendarWindows(nowMs) : undefined;
+    const monthlyMode = !!windowStarts?.monthlyMode;
     const start5h = windowStarts?.window5hStartMs ?? calendar?.dayStart ?? (nowMs - 5 * 3600 * 1000);
-    const start7d = windowStarts?.window7dStartMs ?? calendar?.weekStart ?? startOfLocalDay(nowMs - 6 * 24 * 3600 * 1000);
+    const start7d = windowStarts?.window7dStartMs ?? calendar?.weekStart ?? startOfLocalDay(nowMs - (monthlyMode ? 29 : 6) * 24 * 3600 * 1000);
 
     function fmt5hLabel(ms: number): string {
       const d = new Date(ms);
@@ -398,10 +399,14 @@ export class HistoryService {
     }
 
     const options7d: CostCurveOptionItem[] = [];
-    const max7d = 26;
+    const span7d = monthlyMode
+      ? (windowStarts?.monthlyEndMs && windowStarts.monthlyEndMs > start7d ? windowStarts.monthlyEndMs - start7d : 30 * 24 * 3600 * 1000)
+      : 7 * 24 * 3600 * 1000;
+    const step7d = monthlyMode ? 30 * 24 * 3600 * 1000 : 7 * 24 * 3600 * 1000;
+    const max7d = monthlyMode ? 12 : 26;
     for (let i = 0; i < max7d; i++) {
-      const s = start7d - i * 7 * 24 * 3600 * 1000;
-      const e = s + 7 * 24 * 3600 * 1000;
+      const s = start7d - i * step7d;
+      const e = i === 0 ? s + span7d : s + step7d;
       if (e <= 0) { break; }
       options7d.push({ label: windowStarts?.calendarDays ? formatDeepseekDay(s) : fmt7dLabel(s), startMs: s, endMs: e });
     }
@@ -411,6 +416,7 @@ export class HistoryService {
       options7d,
       current5hStartMs: start5h,
       current7dStartMs: start7d,
+      ...(monthlyMode ? { isMonthly7d: true } : {}),
     };
   }
 
@@ -576,6 +582,7 @@ export class HistoryService {
     startMs: number,
     endMs: number,
     matchWindowStart = true,
+    useMonthly = false,
   ): Array<{ x: number; y: number }> {
     const out: Array<{ x: number; y: number }> = [];
     for (const e of entries) {
@@ -584,7 +591,9 @@ export class HistoryService {
       // Exclude stale cached snapshots belonging to the previous 5h window right after reset.
       if (matchWindowStart && window === '5h' && typeof e.windowStartMs === 'number' && Number.isFinite(e.windowStartMs)
         && e.windowStartMs > 0 && Math.abs(e.windowStartMs - startMs) > 60_000) continue;
-      const pct = window === '7d' ? e.apiWeeklyPct : e.apiWindowPct;
+      const pct = useMonthly && window === '7d'
+        ? e.apiMonthlyPct
+        : (window === '7d' ? e.apiWeeklyPct : e.apiWindowPct);
       if (typeof pct !== 'number' || !Number.isFinite(pct)) continue;
       out.push({ x: e.timestamp, y: Math.max(0, Math.min(100, pct)) });
     }

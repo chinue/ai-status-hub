@@ -184,4 +184,50 @@ describe('Kimi monthly usage', () => {
       expect(item.color).to.equal('#FF0000');
     } finally { presenter.dispose(); }
   });
+
+  it('enables 1M cost curve mode and resolves 30-day cycle range when Kimi has no weekly limit', () => {
+    const { usesKimiMonthlyCurve, resolveKimiMonthlyRange, formatCostCurveTitle } = require('../src/calc');
+    const now = Date.now();
+    const resetAt = now + 20 * 86400_000;
+    const kimiMonthly = {
+      ...defaultState(),
+      activeProvider: 'kimi',
+      quota: {
+        has5hLimit: true, has7dLimit: false,
+        windowLimit: 100, windowUsed: 3, windowRemaining: 97, windowUsedPct: 3, windowResetAt: now + 3600_000,
+        weeklyLimit: 0, weeklyUsed: 0, weeklyUsedPct: 0, weeklyResetAt: 0,
+        parallelLimit: 0, monthlyUsedPct: 2.5, monthlyResetAt: resetAt,
+      },
+    };
+    expect(usesKimiMonthlyCurve(kimiMonthly)).to.equal(true);
+    expect(usesKimiMonthlyCurve({ ...kimiMonthly, activeProvider: 'glm' })).to.equal(false);
+    expect(usesKimiMonthlyCurve({ ...kimiMonthly, quota: { ...kimiMonthly.quota, has7dLimit: true } })).to.equal(false);
+    expect(usesKimiMonthlyCurve({ ...kimiMonthly, quota: { ...kimiMonthly.quota, monthlyUsedPct: undefined } })).to.equal(false);
+
+    const cycleEnd = Date.parse('2027-01-28T20:56:02+08:00');
+    const fixedNow = Date.parse('2026-12-30T03:51:35+08:00');
+    const withReset = { ...kimiMonthly, quota: { ...kimiMonthly.quota, monthlyResetAt: cycleEnd, monthlyCodeResetAt: cycleEnd } };
+    expect(resolveKimiMonthlyRange(withReset, fixedNow)).to.deep.equal({
+      startMs: Date.parse('2026-12-28T20:56:02+08:00'),
+      endMs: cycleEnd,
+    });
+    // monthlyResetAt === 0 falls back to valid monthlyCodeResetAt instead of calendar month.
+    const codeResetFallback = { ...kimiMonthly, quota: { ...kimiMonthly.quota, monthlyResetAt: 0, monthlyCodeResetAt: cycleEnd } };
+    expect(resolveKimiMonthlyRange(codeResetFallback, fixedNow)).to.deep.equal({
+      startMs: Date.parse('2026-12-28T20:56:02+08:00'),
+      endMs: cycleEnd,
+    });
+    // Expired or >1 month out falls back to local calendar month.
+    const fallback = resolveKimiMonthlyRange({ ...kimiMonthly, quota: { ...kimiMonthly.quota, monthlyResetAt: 0, monthlyCodeResetAt: 0 } }, fixedNow);
+    expect(fallback.startMs).to.be.at.most(fixedNow);
+    expect(fallback.endMs).to.be.greaterThan(fixedNow);
+    // Clamps month-end day (e.g. Mar 31 -> Feb 28).
+    const mar31 = Date.parse('2027-03-31T12:00:00+08:00');
+    const marNow = Date.parse('2027-03-10T12:00:00+08:00');
+    expect(resolveKimiMonthlyRange({ ...kimiMonthly, quota: { ...kimiMonthly.quota, monthlyResetAt: mar31 } }, marNow))
+      .to.deep.equal({ startMs: Date.parse('2027-02-28T12:00:00+08:00'), endMs: mar31 });
+
+    expect(formatCostCurveTitle('1M', [{ cumulativeRmb: 12.1 }], '¥', false, 2)).to.equal('1M (¥12.10/¥605)');
+    expect(formatCostCurveTitle('1M', [{ cumulativeRmb: 12.1 }], '¥', false, 1.96)).to.equal('1M (¥12.10)');
+  });
 });

@@ -280,6 +280,38 @@ describe('HistoryService', () => {
       // 7d window does not filter on windowStartMs.
       expect(svc.buildOfficialUsageCurve(entries, '7d', start, end)).to.have.length(4);
     });
+
+    it('builds monthly cost curve options and reads apiMonthlyPct when useMonthly is enabled', () => {
+      const start = 1_700_000_000_000;
+      const end = start + 30 * 86400_000;
+      const opts = svc.buildCostCurveOptions([], {
+        window5hStartMs: start,
+        window7dStartMs: start,
+        monthlyMode: true,
+        monthlyEndMs: end,
+      });
+      expect(opts.isMonthly7d).to.equal(true);
+      expect(opts.options7d).to.have.length(12);
+      expect(opts.options7d[0].startMs).to.equal(start);
+      expect(opts.options7d[0].endMs).to.equal(end);
+      expect(opts.options7d[1].endMs - opts.options7d[1].startMs).to.equal(30 * 86400_000);
+
+      const row = (ts: number, weekly: number | null, monthly?: number | null) => ({
+        timestamp: ts, source: 'api', apiWeeklyPct: weekly, apiWindowPct: 0, apiMonthlyPct: monthly,
+        estimatedWeeklyPct: 0, estimatedWindowPct: 0, localCost7d: 0, localCost5h: 0,
+        weeklyP: 0, weeklyC: 0, weeklyK: 0, windowP: 0, windowC: 0, windowK: 0,
+        windowStartMs: start, weeklyStartMs: start,
+      });
+      const entries = [
+        row(start + 1000, 0, undefined),
+        row(start + 2000, 0, 2.5),
+        row(start + 3000, 99, 5.25),
+      ] as any[];
+      expect(svc.buildOfficialUsageCurve(entries, '7d', start, end, true, true)).to.deep.equal([
+        { x: start + 2000, y: 2.5 },
+        { x: start + 3000, y: 5.25 },
+      ]);
+    });
   });
 
   describe('buildCostCurve with weekly early resets', () => {

@@ -1,5 +1,31 @@
 # ChangeLog
 
+## [0.7.25] - 2026-12-30
+
+### Fixed
+
+- **修复 Kimi `1M` 月度曲线双 Agent 审查问题**（`src/calc.ts`、`src/presenters/dashboard.ts`、`test/kimiApi.test.ts`、`test/apiHistoryService.test.ts`）：
+  - `resolveKimiMonthlyRange()` 改为遍历 `[monthlyResetAt, monthlyCodeResetAt]` 候选列表，修复 `monthlyResetAt === 0` 时短路跳过有效 `monthlyCodeResetAt` 的问题；并使用自然月扣减（含月末日期钳制）精准支持 28/29/30/31 天计费周期。
+  - `DashboardPanel` 提取共享 helper `buildCurveOptions()` 消除重复代码，并将 `1M` 模式的 `densifyCostCurveSeries` `maxGapMs` 放宽至 `60 min`，避免 22 min 桶宽触发点数翻倍。
+  - 补充 `monthlyResetAt: 0` 回退、月末钳制（3.31 → 2.28）及 `apiMonthlyPct` JSONL 持久化往返测试。
+
+### 验证
+
+- 类型检查、661 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.24] - 2026-12-30
+
+### Added
+
+- **Kimi 无周数据时 Cost Curve 的 7D 曲线改为月度曲线（`1M`）并估算月度总费用**（`src/types.ts`、`src/i18n.ts`、`src/calc.ts`、`src/services/scheduler.ts`、`src/services/historyService.ts`、`src/presenters/dashboard.ts`、`test/kimiApi.test.ts`、`test/historyService.test.ts`）：
+  - 新增 `usesKimiMonthlyCurve()` 与 `resolveKimiMonthlyRange()`：当 Kimi 返回 `has7dLimit === false` 且存在月度用量时，按 `[monthlyResetAt - 30d, monthlyResetAt]`（缺省回退自然月）构建 `1M` 曲线选项（12 个 30 天周期），标题与坐标轴自动切换为 `1M` 紧凑日期刻度。
+  - `EstHistoryEntry` 新增可选 `apiMonthlyPct`，`Scheduler` 在拉取到官方月度百分比时同步落盘，`buildOfficialUsageCurve()` 支持 `useMonthly` 读取月使用率绘制右轴橙色曲线。
+  - 月使用率 `>= 2%` 时，标题自动显示估算月度总费用（例如 `1M (¥12.10/¥605)`）；低于 `2%` 时保持原样。
+
+### 验证
+
+- 类型检查、660 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.23] - 2026-12-29
 
 ### Fixed
