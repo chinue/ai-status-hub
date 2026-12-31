@@ -1,6 +1,6 @@
 // DESIGN: v2-local-estimation-design.md#quota-percentage-resolution
 // AGENTS: pure-fn | fmt-here | no-side-effect
-import { AutoDLBalanceResult, AutoDLWebsiteSnapshot, DeepseekDailyCostSnapshot, CostCurvePoint, DeepseekBilling, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
+import { AutoDLBalanceResult, AutoDLWebsiteSnapshot, DeepseekDailyCostSnapshot, CostCurvePoint, DeepseekBilling, EstHistoryEntry, QuotaData, TokenPricing, AppState, UsageEntry } from './types';
 
 /** Keep at least one supported provider visible as an entry to the dashboard. */
 export function normalizeStatusBarProviders(value: unknown): string[] {
@@ -858,6 +858,37 @@ export function resolveKimiMonthlyRange(state: AppState, now = Date.now()): { st
   const start = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0).getTime();
   const end = new Date(d.getFullYear(), d.getMonth() + 1, 1, 0, 0, 0, 0).getTime();
   return { startMs: start, endMs: end };
+}
+
+/** Trim API history while prioritizing official API snapshots over high-frequency short ticks. */
+export function trimApiHistory(entries: EstHistoryEntry[], maxEntries: number): EstHistoryEntry[] {
+  const cap = Number.isFinite(maxEntries) ? Math.max(1, Math.floor(maxEntries)) : 10_000;
+  const sorted = entries.slice().sort((a, b) => a.timestamp - b.timestamp);
+  if (sorted.length <= cap) {
+    // Still cap noisy short ticks when official entries exist, avoiding sudden cliffs at cap+1.
+    const maxShort = Math.min(200, Math.floor(cap * 0.2));
+    const apiCount = sorted.reduce((n, e) => n + (e.source === 'api' ? 1 : 0), 0);
+    if (apiCount === 0 || sorted.length - apiCount <= maxShort) return sorted;
+  }
+  const apiEntries: EstHistoryEntry[] = [];
+  const shortEntries: EstHistoryEntry[] = [];
+  for (const e of sorted) {
+    if (e.source === 'api') apiEntries.push(e);
+    else shortEntries.push(e);
+  }
+  const maxShort = apiEntries.length === 0 ? cap : Math.min(200, Math.floor(cap * 0.2));
+  const keptShort = shortEntries.length > maxShort ? shortEntries.slice(shortEntries.length - maxShort) : shortEntries;
+  const maxApi = Math.max(0, cap - keptShort.length);
+  const keptApi = apiEntries.length > maxApi ? apiEntries.slice(apiEntries.length - maxApi) : apiEntries;
+  // Two-pointer merge avoids a second O(N log N) sort.
+  const out: EstHistoryEntry[] = [];
+  let i = 0, j = 0;
+  while (i < keptApi.length && j < keptShort.length) {
+    out.push(keptApi[i].timestamp <= keptShort[j].timestamp ? keptApi[i++] : keptShort[j++]);
+  }
+  while (i < keptApi.length) out.push(keptApi[i++]);
+  while (j < keptShort.length) out.push(keptShort[j++]);
+  return out;
 }
 
 /** Return true if any active quota window reset timestamp in a cached snapshot has already elapsed. */

@@ -189,6 +189,23 @@ describe('Store', () => {
     store.dispatch({ type: 'LOCAL_ESTIMATE', payload: { weeklyPct: 26, windowPct: 10 } });
     expect(calls).to.equal(2);
   });
+
+  it('API_HISTORY keeps official api snapshots from being evicted by short ticks', () => {
+    const store = new Store();
+    const base = {
+      apiWeeklyPct: 10, apiWindowPct: 20, estimatedWeeklyPct: 10, estimatedWindowPct: 20,
+      localCost7d: 0, localCost5h: 0, weeklyP: 0, weeklyC: 0, weeklyK: 0,
+      windowP: 0, windowC: 0, windowK: 0, windowStartMs: 0, weeklyStartMs: 0,
+    };
+    store.dispatch({ type: 'API_HISTORY', payload: { maxEntries: 10, entry: { ...base, timestamp: 1000, source: 'api' } } });
+    for (let i = 1; i <= 15; i++) {
+      store.dispatch({ type: 'API_HISTORY', payload: { maxEntries: 10, entry: { ...base, timestamp: 1000 + i, source: 'short' } } });
+    }
+    const hist = store.getState().estHistory;
+    expect(hist.filter(e => e.source === 'api').map(e => e.timestamp)).to.deep.equal([1000]);
+    expect(hist.filter(e => e.source === 'short')).to.have.length(2);
+    expect(hist.filter(e => e.source === 'short').map(e => e.timestamp)).to.deep.equal([1014, 1015]);
+  });
 });
 
 function makeQuota(): QuotaData {

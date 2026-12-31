@@ -1,6 +1,7 @@
 // DESIGN: v2-phase2-implementation.md#storets
 // AGENTS: pure-reducer | no-mutation
 import { AppState, Action, AuthStatus } from './types';
+import { trimApiHistory } from './calc';
 
 export const defaultState = (): AppState => ({
   quota: null,
@@ -153,9 +154,29 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, isLoading: false };
 
     case 'API_HISTORY': {
-      const maxEntries = Math.max(1, action.payload.maxEntries);
-      const next = [...state.estHistory, action.payload.entry];
-      return { ...state, estHistory: next.length > maxEntries ? next.slice(next.length - maxEntries) : next };
+      const cap = Number.isFinite(action.payload.maxEntries) ? Math.max(1, Math.floor(action.payload.maxEntries)) : 10_000;
+      const entry = action.payload.entry;
+      const prev = state.estHistory;
+      // Fast O(N) path for monotonic short-tick appends (avoids sorting 10k items every 5s).
+      if (entry.source !== 'api' && prev.length > 0 && entry.timestamp >= prev[prev.length - 1].timestamp) {
+        let hasApi = false;
+        let firstShort = -1;
+        let shortCount = 0;
+        for (let i = 0; i < prev.length; i++) {
+          if (prev[i].source === 'api') hasApi = true;
+          else { if (firstShort === -1) firstShort = i; shortCount++; }
+        }
+        const maxShort = hasApi ? Math.min(200, Math.floor(cap * 0.2)) : cap;
+        if (shortCount < maxShort && prev.length < cap) {
+          return { ...state, estHistory: [...prev, entry] };
+        }
+        if (shortCount === maxShort && firstShort >= 0 && prev.length <= cap) {
+          const next = prev.slice(0, firstShort).concat(prev.slice(firstShort + 1));
+          next.push(entry);
+          return { ...state, estHistory: next };
+        }
+      }
+      return { ...state, estHistory: trimApiHistory([...prev, entry], cap) };
     }
 
     case 'API_HISTORY_LOAD':

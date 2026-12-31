@@ -28,17 +28,34 @@ function makeEntry(timestamp: number, pct: number, source: 'api' | 'short' = 'ap
 }
 
 describe('ApiHistoryService', () => {
-  it('merges, deduplicates by timestamp+source, sorts ascending, and trims to maxEntries', () => {
+  it('merges, deduplicates by timestamp+source, sorts ascending, and prioritizes official api entries', () => {
     const merged = mergeApiHistoryEntries(
       [makeEntry(2000, 10), makeEntry(1000, 5), makeEntry(2000, 11, 'short')],
       [makeEntry(3000, 20), makeEntry(2000, 12)],
       3,
     );
     expect(merged.map(e => [e.timestamp, e.source, e.apiWeeklyPct])).to.deep.equal([
+      [1000, 'api', 5],
       [2000, 'api', 12],
-      [2000, 'short', 11],
       [3000, 'api', 20],
     ]);
+
+    const manyShorts = Array.from({ length: 500 }, (_, i) => makeEntry(10_000 + i, 0, 'short'));
+    const preserved = mergeApiHistoryEntries([makeEntry(1000, 42, 'api')], manyShorts, 100);
+    expect(preserved.filter(e => e.source === 'api').map(e => e.apiWeeklyPct)).to.deep.equal([42]);
+    expect(preserved.filter(e => e.source === 'short')).to.have.length(20);
+    expect(preserved.filter(e => e.source === 'short')[0].timestamp).to.equal(10_480);
+
+    // Small cap with 0 api entries must not return an empty array.
+    expect(mergeApiHistoryEntries([], [makeEntry(1000, 0, 'short'), makeEntry(2000, 0, 'short')], 1).map(e => e.timestamp))
+      .to.deep.equal([2000]);
+
+    // Both api and short over limits: keep newest 80 api + newest 20 short in ascending order.
+    const manyApi = Array.from({ length: 95 }, (_, i) => makeEntry(1000 + i, i, 'api'));
+    const both = mergeApiHistoryEntries(manyApi, manyShorts.slice(0, 50), 100);
+    expect(both).to.have.length(100);
+    expect(both.filter(e => e.source === 'api')).to.have.length(80);
+    expect(both.filter(e => e.source === 'short')).to.have.length(20);
   });
 
   it('merges entries from multiple simulated windows without overwriting or duplicating', async () => {

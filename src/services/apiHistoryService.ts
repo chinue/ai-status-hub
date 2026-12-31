@@ -7,9 +7,10 @@ import * as crypto from 'crypto';
 import { EstHistoryEntry } from '../types';
 import { Store } from '../store';
 import { ConfigService } from '../config';
+import { trimApiHistory } from '../calc';
 import { log } from '../utils';
 
-/** Merge two API history lists without duplicates, sorted by integer timestamp and capped to maxEntries. */
+/** Merge two API history lists without duplicates, capping noisy short ticks so official API history is preserved. */
 export function mergeApiHistoryEntries(
   existing: EstHistoryEntry[],
   incoming: EstHistoryEntry[],
@@ -24,9 +25,7 @@ export function mergeApiHistoryEntries(
       byKey.set(key, normalized);
     }
   }
-  const merged = Array.from(byKey.values()).sort((a, b) => a.timestamp - b.timestamp);
-  const cap = Math.max(1, maxEntries);
-  return merged.length > cap ? merged.slice(merged.length - cap) : merged;
+  return trimApiHistory(Array.from(byKey.values()), maxEntries);
 }
 
 export class ApiHistoryService {

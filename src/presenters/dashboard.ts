@@ -558,9 +558,11 @@ export class DashboardPanel {
         ? buildDeepseekPricingBands(window, startMs, endMs, ConfigService.getInstance().deepseekOffPeakDates) : undefined;
       const hasWindowLimit = isKimiMonthly
         || (window === '7d' ? state.quota?.has7dLimit !== false : state.quota?.has5hLimit !== false);
+      const now = Date.now();
+      const isActiveWindow = startMs <= now && now < endMs;
       const officialUsagePoints = !dailyCosts && hasQuotaData(state) && hasWindowLimit
         ? this.historyService.buildOfficialUsageCurve(
-            state.estHistory ?? [], window, startMs, endMs, state.activeProvider !== 'glm', isKimiMonthly,
+            state.estHistory ?? [], window, startMs, endMs, state.activeProvider !== 'glm' && isActiveWindow, isKimiMonthly,
           )
         : undefined;
       let titleOfficialPct: number | undefined;
@@ -572,8 +574,7 @@ export class DashboardPanel {
         if (eligible.length > 0) {
           titleOfficialPct = eligible[eligible.length - 1].y;
         } else {
-          const now = Date.now();
-          if (startMs <= now && now <= endMs && latestReset === undefined) {
+          if (isActiveWindow && latestReset === undefined) {
             titleOfficialPct = isKimiMonthly
               ? (state.quota?.monthlyUsedPct ?? state.quota?.monthlyCodeUsedPct)
               : (window === '7d' ? resolveWeeklyPct(state) : resolveWindowPct(state));

@@ -266,8 +266,8 @@ describe('HistoryService', () => {
       });
       const entries = [
         row(start + 15_000, 0, start),
-        row(start + 30_000, 0.5, start - 60_000),      // within ±60s: kept
-        row(start + 45_000, 13.27, prevStart),         // stale prev window: dropped when matched
+        row(start + 30_000, 0.5, start - 102_000),     // small reset drift (102s): kept
+        row(start + 45_000, 13.27, prevStart),         // stale prev window (5h off): dropped when matched
         row(start + 75_000, 1.5, start),
       ] as any[];
       expect(svc.buildOfficialUsageCurve(entries, '5h', start, end)).to.deep.equal([
@@ -311,6 +311,9 @@ describe('HistoryService', () => {
         { x: start + 2000, y: 2.5 },
         { x: start + 3000, y: 5.25 },
       ]);
+      // Half-open [start, end) excludes exact endMs boundary snapshots.
+      expect(svc.buildOfficialUsageCurve([row(start, 1, 1), row(end, 2, 2)], '7d', start, end, false, true))
+        .to.deep.equal([{ x: start, y: 1 }]);
     });
 
     it('includes records older than 90 days in heatmap 7D and 30D cycle trends', () => {

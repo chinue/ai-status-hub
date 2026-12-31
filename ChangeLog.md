@@ -1,5 +1,31 @@
 # ChangeLog
 
+## [0.7.30] - 2026-12-31
+
+### Fixed
+
+- **修复 `0.7.29` 双 Agent 审查发现的全部 High 与 Medium 问题**：
+  - **历史 `5h` 窗口不再误丢漂移官方点**（`src/presenters/dashboard.ts`）：`matchWindowStart` 仅对当前活跃窗口（`startMs <= now && now < endMs`）启用，过去的历史 `5h` 窗口不受空闲间隔/重置漂移影响。
+  - **抽取共享 `trimApiHistory()` 并优化 `Store` 性能**（`src/calc.ts`、`src/services/apiHistoryService.ts`、`src/store.ts`）：消除重复裁剪与双排序（改用双指针线性合并）；`Store` 对单调递增 `short` tick 走 O(N) 快速路径（避免每 5 秒对 10,000 条排序）；无 `api` 记录时允许 `short` 使用至 `cap`（修复 `cap = 1..4` 返回空数组）。
+  - **统一半开区间 `[startMs, endMs)`**（`src/services/historyService.ts`、`src/presenters/dashboard.ts`）：`buildOfficialUsageCurve()` 与 `isActiveWindow` 均改为半开区间 `[startMs, endMs)`，与 `buildCostCurve()` 保持一致。
+  - **规范与测试**：`test/apiHistoryService.test.ts` 转为纯 CRLF，补充 `cap = 1` 无 `api`、`95 api + 50 short`、`Store.API_HISTORY` 裁剪及 `endMs` 半开边界测试。
+
+### 验证
+
+- 类型检查、667 项测试、生产编译及 VSIX 打包通过。
+
+## [0.7.29] - 2026-12-31
+
+### Fixed
+
+- **修复历史 Cost Curve 看不到官方使用率百分比的两处根因**（`src/services/historyService.ts`、`src/services/apiHistoryService.ts`、`src/store.ts`、`test/apiHistoryService.test.ts`、`test/historyService.test.ts`）：
+  - **防止高频 `short` tick 挤掉官方历史**：`mergeApiHistoryEntries()` 与 `Store` 的 `API_HISTORY` 裁剪将 `source !== 'api'` 记录上限钳制为 `min(200, 20% * cap)`，其余槽位全部留给 `source === 'api'` 官方快照（此前 91%+ 为空百分比 `short` 记录，10,000 条仅够保留约 4.7 小时）。
+  - **放宽历史 `5h` 窗口起点容差**：`buildOfficialUsageCurve()` 将 `windowStartMs` 容差从 `60s` 放宽至 `30 min`，保留存在数分钟漂移的历史 `5h` 官方点（如 `06:01:46` vs 推算 `06:03:28`），同时仍能剔除跨周期（5h）的上一窗口缓存残留。
+
+### 验证
+
+- 类型检查、666 项测试、生产编译及 VSIX 打包通过。
+
 ## [0.7.28] - 2026-12-30
 
 ### Fixed
